@@ -140,7 +140,9 @@ npm run build
 npm run test:e2e
 ```
 
-浏览器测试优先使用系统 `/usr/bin/chromium`，也支持 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`。没有系统浏览器时先执行 `npx playwright install chromium`。测试会自动启动开发服务器，并生成桌面与移动端截图。
+浏览器测试优先使用系统 `/usr/bin/chromium`，也支持 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`。没有系统浏览器时先执行 `npx playwright install chromium`。`npm run test:e2e` 自动启动开发服务器，并生成桌面与移动端截图。
+
+如需按实际安装方式验证，执行 `npm run test:production`。它会重新构建网页，再通过 `npm start` 在独立端口 4178 运行相同的浏览器测试。测试服务使用独立存档目录并禁用外部行情与 Agent 密钥。
 
 构建后的本地单进程运行方式：
 

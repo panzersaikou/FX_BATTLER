@@ -4,10 +4,10 @@
 
 ## 一次启动后端和网页
 
-在终端 / PowerShell 中执行：
+以下命令可在终端或 PowerShell 中获取 v0.9 并启动服务。
 
 ```bash
-git clone https://github.com/panzersaikou/FX_BATTLER.git
+git clone --branch release/v0.9 https://github.com/panzersaikou/FX_BATTLER.git
 cd FX_BATTLER
 npm ci
 npm run build

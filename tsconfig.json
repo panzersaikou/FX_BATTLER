@@ -23,6 +23,7 @@
     "vitest.config.ts",
     "playwright.config.ts",
     "tests/**/*.ts",
-    "playwright.offline.config.ts"
+    "playwright.offline.config.ts",
+    "playwright.production.config.ts"
   ]
 }

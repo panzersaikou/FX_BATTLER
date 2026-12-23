@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:production": "npm run build && playwright test --config playwright.production.config.ts",
     "start": "npm run start -w @fx/server",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
