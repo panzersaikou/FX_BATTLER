@@ -1,3 +1,6 @@
+import { crisisResponse } from './v08';
+import { internationalTrade } from './v07';
+import { advancedTrade } from './v06';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -50,6 +53,11 @@ test('standalone HTML works with networking disabled and no server', async ({ pa
   await expect(page.locator('.session-name strong')).toHaveText(/^09:00:0[1-9]$/);
   await page.getByRole('button', { name: '买入做多 EUR' }).click();
   await expect(page.getByRole('button', { name: '平仓', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '设置止盈止损' }).click();
+  const protection = page.getByRole('dialog', { name: '持仓止盈止损' });
+  await protection.getByRole('button', { name: '止损 1%' }).click();
+  await protection.getByRole('button', { name: '保存设置' }).click();
+  await expect(page.getByRole('button', { name: /修改止盈止损/ })).toContainText('损 ');
   await page.getByRole('button', { name: '平仓', exact: true }).click();
   for (let i = 0; i < 3; i++) {
     await page.getByRole('button', { name: '推进一小时' }).click();
@@ -78,4 +86,55 @@ test('standalone HTML works with networking disabled and no server', async ({ pa
   await expect(page.getByRole('button', { name: '买入做多 EUR' })).toBeEnabled();
   expect(errors).toEqual([]);
   expect(requests.every((url) => url === documentUrl)).toBe(true);
+});
+
+test('offline saves survive a reload and preserve advanced trades', async ({ page, context }) => {
+  test.setTimeout(90000);
+  await context.setOffline(true);
+  const url = 'http://127.0.0.1:4179/fx-battler-preview.html';
+  const html = await readFile('artifacts/fx-battler-preview.html', 'utf8');
+  const unexpected: string[] = [];
+  await page.route('**/*', (route) => {
+    if (route.request().url() === url)
+      return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+    unexpected.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto(url);
+  await advancedTrade(page, true);
+  expect(unexpected).toEqual([]);
+});
+
+test('v0.7 diplomacy uses only the standalone document', async ({ page, context }) => {
+  test.setTimeout(90000);
+  await context.setOffline(true);
+  const url = 'http://127.0.0.1:4179/fx-battler-preview.html';
+  const html = await readFile('artifacts/fx-battler-preview.html', 'utf8');
+  const unexpected: string[] = [];
+  await page.route('**/*', (route) => {
+    if (route.request().url() === url)
+      return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+    unexpected.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto(url);
+  await internationalTrade(page, true);
+  expect(unexpected).toEqual([]);
+});
+
+test('v0.8 financial crisis uses only the standalone document', async ({ page, context }) => {
+  test.setTimeout(90000);
+  await context.setOffline(true);
+  const url = 'http://127.0.0.1:4179/fx-battler-preview.html';
+  const html = await readFile('artifacts/fx-battler-preview.html', 'utf8');
+  const unexpected: string[] = [];
+  await page.route('**/*', (route) => {
+    if (route.request().url() === url)
+      return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+    unexpected.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto(url);
+  await crisisResponse(page, true);
+  expect(unexpected).toEqual([]);
 });

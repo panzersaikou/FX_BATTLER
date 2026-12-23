@@ -49,7 +49,11 @@ export function LearningTour({
   useEffect(() => {
     if (!active) return;
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) setActive(false);
+      if (
+        e.key === 'Escape' &&
+        !document.querySelector('[aria-modal="true"]:not(dialog), dialog[open]')
+      )
+        setActive(false);
     };
     document.addEventListener('keydown', escape);
     const target = document.querySelector(lessons[step].target);
@@ -75,7 +79,9 @@ export function LearningTour({
   const opened = s.account.fills.find((f) => !oldFills.current.has(f.id) && f.action === 'open');
   const closed =
     opened &&
-    s.account.fills.some((f) => f.positionId === opened.positionId && f.action !== 'open');
+    s.account.fills.some(
+      (f) => f.positionId === opened.positionId && f.action !== 'open' && !f.remainingUnits,
+    );
   const lesson = lessons[step];
   const go = (next: number) => {
     setStep(next);
@@ -211,7 +217,7 @@ export function LearningTour({
               {closed
                 ? '练习交易已平仓，可以去成交记录复盘。'
                 : opened
-                  ? '练习仓位尚未平仓；如果已被强平，也会计入本步。'
+                  ? '练习仓位尚未平仓；自动平仓也会计入本步。'
                   : '尚未记录教程中的开仓；可返回上一步，也可跳过。'}
             </div>
           </>
@@ -241,7 +247,7 @@ export function LearningTour({
             </p>
             <p>
               经济统计目前以 2023
-              年为共同基准，之后由模型演化。压力指数与政策利率包含假设；「现实基准与扰动」能逐项查证。当前支持市价开平仓，止盈止损、挂单和隔夜费用还未实现。
+              年为共同基准，之后由模型演化。压力指数与政策利率包含假设；「现实基准与扰动」能逐项查证。支持市价单、限价挂单、部分平仓和追踪止损。可通过「游戏存档」保存本局。
             </p>
           </>
         )}

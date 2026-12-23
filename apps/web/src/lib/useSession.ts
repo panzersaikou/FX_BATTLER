@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BaselineMode, BaselineStatus, Pair, Snapshot } from '@fx/contracts';
+import type { BaselineMode, BaselineStatus, Pair, Snapshot, SaveInfo } from '@fx/contracts';
 
 class RequestError extends Error {
   constructor(
@@ -112,8 +112,58 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
     const timer = setTimeout(() => setNotice(''), 4500);
     return () => clearTimeout(timer);
   }, [notice]);
+  const previousLimits = useRef<{ sessionId: string; pending: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!snapshot) return;
+    const {
+      sessionId,
+      account: { limitOrders },
+    } = snapshot;
+    const last = previousLimits.current;
+    previousLimits.current = {
+      sessionId,
+      pending: new Set(limitOrders.filter((o) => o.status === 'pending').map((o) => o.requestId)),
+    };
+    if (last?.sessionId !== sessionId) return;
+    const changes = limitOrders.filter(
+      (o) => last.pending.has(o.requestId) && (o.status === 'filled' || o.status === 'rejected'),
+    );
+    const latest = changes[0];
+    if (latest)
+      setNotice(
+        changes.length > 1
+          ? changes.length + ' 笔限价单已处理，请查看限价挂单'
+          : latest.pair +
+              (latest.status === 'filled' ? ' 限价单已成交' : ' 限价单未成交 · ' + latest.reason),
+      );
+  }, [snapshot]);
+  const seenFills = useRef<{ sessionId: string; count: number } | null>(null);
+  useEffect(() => {
+    if (!snapshot) return;
+    const {
+      sessionId,
+      account: { fills },
+    } = snapshot;
+    const prior = seenFills.current;
+    seenFills.current = { sessionId, count: fills.length };
+    if (prior?.sessionId !== sessionId || prior.count >= fills.length) return;
+    const exits = fills.slice(0, fills.length - prior.count).filter((f) => f.trigger);
+    if (!exits.length) return;
+    const first = exits[0];
+    setNotice(
+      exits.length === 1
+        ? first.pair +
+            (first.trigger?.kind === 'takeProfit'
+              ? ' 已止盈平仓'
+              : first.trigger?.kind === 'trailingStop'
+                ? ' 已追踪止损平仓'
+                : ' 已止损平仓') +
+            '，可在成交记录查看详情'
+        : exits.length + ' 笔持仓触发止盈止损，已自动平仓',
+    );
+  }, [snapshot]);
   const act = async (path: string, body: unknown, message?: string) => {
-    if (!sessionId.current || mutation.current) return;
+    if (!sessionId.current || mutation.current) return false;
     mutation.current = true;
     setBusy(true);
     setError('');
@@ -124,35 +174,58 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
       );
       apply(data);
       if (message) setNotice(message);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失败');
+      return false;
     } finally {
       mutation.current = false;
       setBusy(false);
     }
   };
-  const reset = async (baseline?: BaselineMode) => {
+  const save = async (key: string) => {
+    if (!sessionId.current || mutation.current) throw new Error('操作进行中，请稍后再试');
+    mutation.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      return await request<SaveInfo>(
+        `/api/sessions/${sessionId.current}/save?pair=${encodeURIComponent(activePair.current)}`,
+        { key },
+      );
+    } finally {
+      mutation.current = false;
+      setBusy(false);
+    }
+  };
+  const reset = async (baseline?: BaselineMode, saveKey?: string) => {
     if (mutation.current) return false;
     mutation.current = true;
     setBusy(true);
     setError('');
     try {
-      const newSession = await request<Snapshot>('/api/sessions', { baseline }),
+      const newSession = saveKey
+          ? await request<Snapshot>('/api/saves/load', { key: saveKey })
+          : await request<Snapshot>('/api/sessions', { baseline }),
         oldId = sessionId.current;
-      sessionId.current = newSession.sessionId;
-      sessionStorage.setItem('fx-session', newSession.sessionId);
-      if (!newSession.quotes.some((q) => q.pair === activePair.current)) {
-        activePair.current = 'EUR/USD';
-        onPairChange?.('EUR/USD');
-      }
+      const selected =
+        saveKey || !newSession.quotes.some((q) => q.pair === activePair.current)
+          ? newSession.chartPair
+          : activePair.current;
       const data =
-        activePair.current === 'EUR/USD'
+        selected === newSession.chartPair
           ? newSession
           : await request<Snapshot>(
-              `/api/sessions/${newSession.sessionId}?pair=${encodeURIComponent(activePair.current)}`,
+              `/api/sessions/${newSession.sessionId}?pair=${encodeURIComponent(selected)}`,
             );
+      sessionStorage.setItem('fx-session', data.sessionId);
+      sessionId.current = data.sessionId;
+      activePair.current = selected;
+      onPairChange?.(selected);
       apply(data);
-      setNotice('新一局已创建，初始虚拟资金 $10,000');
+      setNotice(
+        saveKey ? '存档已载入，市场已暂停，当前使用本地导演' : '新一局已创建，初始虚拟资金 $10,000',
+      );
       if (oldId) await request(`/api/sessions/${oldId}`, undefined, 'DELETE').catch(() => {});
       return true;
     } catch (e) {
@@ -171,6 +244,7 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
     notice,
     act,
     reset,
+    save,
     retry: initialize,
     clearError: () => setError(''),
   };

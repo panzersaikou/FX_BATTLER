@@ -245,3 +245,28 @@ it('API mode selection is strict and session deletion aborts a live job', async 
     await unavailable.close();
   }
 });
+
+it('restores outstanding suggestions locally without replaying external calls or reusing job IDs', async () => {
+  const d = deferredProvider(),
+    s = make(d.provider, 30000);
+  s.suggest(idea());
+  await s.direct('surprise', s.suggestions[0]);
+  const game = s.capture('EUR/USD');
+  const id = s.agent.jobs[0].id;
+  const copy = new Session(undefined, undefined, {
+    restore: game,
+    externalProvider: d.provider,
+    agentMode: 'external',
+  });
+  sessions.push(copy);
+  expect(copy.agent.mode).toBe('local');
+  expect(copy.agent.jobs[0]).toMatchObject({ id, status: 'cancelled' });
+  expect(copy.suggestions[0].status).toBe('queued');
+  expect(s.suggestions[0].status).toBe('generating');
+  expect(s.agent.jobs[0].status).toBe('generating');
+  expect(copy.capture('EUR/USD').counters.count).toBe(1);
+  copy.setAgentMode('external');
+  await copy.direct('report');
+  expect(copy.agent.jobs[1].id).not.toBe(id);
+  expect(copy.capture('EUR/USD').counters.count).toBe(2);
+}, 30000);

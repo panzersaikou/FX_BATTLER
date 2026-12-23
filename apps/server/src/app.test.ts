@@ -95,3 +95,41 @@ it('discards invalid agent output without corrupting the market', async () => {
   expect(s.world.events).toHaveLength(0);
   expect(s.world.economies.map((e) => e.usdValue)).toEqual(before);
 });
+
+it('validates protection on open and replaces both levels only on a valid request', async () => {
+  const { app, id } = await setup();
+  const url = `/api/sessions/${id}`;
+  const order = {
+    requestId: crypto.randomUUID(),
+    pair: 'EUR/USD',
+    side: 'buy',
+    units: 1000,
+    leverage: 1,
+  };
+  const post = (path: string, payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: url + path, payload });
+  expect((await post('/orders', { ...order, stopLoss: 10 })).statusCode).toBe(400);
+  const opened = (
+    await post('/orders', { ...order, stopLoss: 0.5, takeProfit: 2 })
+  ).json<Snapshot>();
+  const p = opened.account.positions[0];
+  expect(p).toMatchObject({ stopLoss: 0.5, takeProfit: 2 });
+  const path = `/positions/${p.id}/protection`;
+  for (const invalid of [
+    { stopLoss: null },
+    { stopLoss: null, takeProfit: 0 },
+    { stopLoss: '1', takeProfit: null },
+    { stopLoss: null, takeProfit: null, price: 1 },
+    { stopLoss: p.mark, takeProfit: null },
+  ])
+    expect((await post(path, invalid)).statusCode).toBe(400);
+  expect((await app.inject(url)).json<Snapshot>().account).toEqual(opened.account);
+  const updated = (
+    await post(path + '?pair=USD%2FJPY', { stopLoss: null, takeProfit: 3 })
+  ).json<Snapshot>();
+  expect(updated.chartPair).toBe('USD/JPY');
+  expect(updated.account.positions[0]).toEqual({ ...p, stopLoss: null, takeProfit: 3 });
+  expect(updated.revision).toBe(opened.revision + 1);
+  await post(`/positions/${p.id}/close`, {});
+  expect((await post(path, { stopLoss: null, takeProfit: null })).statusCode).toBe(400);
+});

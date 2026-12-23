@@ -1,0 +1,156 @@
+import { expect, it } from 'vitest';
+import { orderSchema, type OrderRequest } from '@fx/contracts';
+import {
+  accountView,
+  cancelLimit,
+  closePosition,
+  createAccount,
+  createWorld,
+  economy,
+  quote,
+  openPosition,
+  setProtection,
+  settlePositions,
+  submitOrder,
+} from './index';
+
+function setup() {
+  const w = createWorld(482, undefined, { roster: ['USD', 'EUR', 'JPY'] });
+  const a = createAccount();
+  const base = economy(w, 'EUR');
+  const q = () => quote(w, 'EUR/USD');
+  const order = (patch: Partial<OrderRequest> = {}): OrderRequest => ({
+    requestId: crypto.randomUUID(),
+    pair: 'EUR/USD',
+    side: 'buy',
+    units: 1000,
+    leverage: 5,
+    ...patch,
+  });
+  return { w, a, base, q, order };
+}
+
+it.each(['buy', 'sell'] as const)(
+  'rests a %s limit and fills at a better quote after a gap',
+  (side) => {
+    const { w, a, base, q, order } = setup();
+    const dir = side === 'buy' ? 1 : -1;
+    const limitPrice = q().mid * (1 - dir * 0.01);
+    submitOrder(w, a, order({ side, limitPrice, trailingStopPct: 1 }));
+    settlePositions(w, a);
+    expect(a.limitOrders[0].status).toBe('pending');
+    expect(accountView(w, a).freeMargin).toBe(10000);
+    expect(a.fills).toHaveLength(0);
+    base.usdValue *= 1 - dir * 0.02;
+    settlePositions(w, a);
+    settlePositions(w, a);
+    expect(a.fills).toHaveLength(1);
+    expect((limitPrice - a.fills[0].price) * dir).toBeGreaterThan(0);
+    expect(a.fills[0].limitPrice).toBe(limitPrice);
+    expect(a.limitOrders[0]).toMatchObject({ status: 'filled', positionId: a.positions[0].id });
+    expect(a.positions[0].trailingStopPct).toBe(1);
+  },
+);
+
+it('never slips beyond a touched limit and checks the executable side', () => {
+  const { w, a, order, q } = setup();
+  submitOrder(w, a, order({ limitPrice: q().ask }));
+  submitOrder(w, a, order({ side: 'sell', limitPrice: q().bid }));
+  submitOrder(w, a, order({ side: 'sell', limitPrice: q().mid }));
+  submitOrder(w, a, order({ side: 'buy', limitPrice: q().mid }));
+  settlePositions(w, a);
+  expect(a.fills.map((f) => f.price)).toEqual([q().bid, q().ask]);
+  expect(a.limitOrders.filter((o) => o.status === 'pending')).toHaveLength(2);
+});
+
+it('cancels, prioritizes the oldest order and rejects invalidated protection or insufficient margin once', () => {
+  const { w, a, base, q, order } = setup();
+  const limitPrice = q().mid * 0.99;
+  const cancel = order({ limitPrice });
+  submitOrder(w, a, cancel);
+  cancelLimit(w, a, cancel.requestId);
+  submitOrder(w, a, order({ limitPrice, units: 7000, leverage: 1 }));
+  submitOrder(w, a, order({ limitPrice, units: 7000, leverage: 1 }));
+  submitOrder(w, a, order({ limitPrice, stopLoss: limitPrice * 0.999 }));
+  base.usdValue *= 0.98;
+  settlePositions(w, a);
+  expect(a.limitOrders.map((o) => o.status)).toEqual([
+    'rejected',
+    'rejected',
+    'filled',
+    'cancelled',
+  ]);
+  expect(a.limitOrders[0].reason).toContain('止损');
+  expect(a.limitOrders[1].reason).toContain('保证金');
+  closePosition(w, a, a.positions[0].id);
+  settlePositions(w, a);
+  expect(a.positions).toHaveLength(0);
+});
+
+it.each(['buy', 'sell'] as const)(
+  'ratchets %s only in the favorable direction, retains protection on partial exit',
+  (side) => {
+    const { w, a, base, q, order } = setup();
+    const dir = side === 'buy' ? 1 : -1;
+    const p = openPosition(
+      w,
+      a,
+      order({ side, trailingStopPct: 1, stopLoss: q().mid * (1 - dir * 0.05) }),
+    );
+    const { margin, entryFee, trailingStopPrice } = p;
+    base.usdValue *= 1 + dir * 0.03;
+    settlePositions(w, a);
+    const best = p.trailingStopPrice!;
+    expect((best - trailingStopPrice!) * dir).toBeGreaterThan(0);
+    base.usdValue *= 1 - dir * 0.005;
+    settlePositions(w, a);
+    setProtection(w, a, p.id, { stopLoss: p.stopLoss, takeProfit: null, trailingStopPct: 1 });
+    expect(p.trailingStopPrice).toBe(best);
+    closePosition(w, a, p.id, undefined, 400);
+    expect(p.margin).toBeCloseTo(margin * 0.6, 10);
+    expect(p.entryFee).toBeCloseTo(entryFee * 0.6, 10);
+    expect(a.fills[0]).toMatchObject({ units: 400, remainingUnits: 600 });
+    base.usdValue *= 1 - dir * 0.02;
+    settlePositions(w, a);
+    expect(a.positions).toHaveLength(0);
+    expect(a.fills[0]).toMatchObject({
+      units: 600,
+      remainingUnits: 0,
+      trigger: { kind: 'trailingStop', level: best },
+    });
+    expect(a.balance).toBeCloseTo(10000 + a.fills.reduce((sum, f) => sum + f.pnl - f.fee, 0), 9);
+  },
+);
+
+it('uses the tighter fixed stop and supports disabling a trail', () => {
+  const { w, a, q, order, base } = setup();
+  const p = openPosition(w, a, order({ trailingStopPct: 2 }));
+  const stopLoss = q().bid * 0.995;
+  setProtection(w, a, p.id, { stopLoss, takeProfit: null, trailingStopPct: null });
+  expect(p.trailingStopPrice).toBeNull();
+  setProtection(w, a, p.id, { stopLoss, takeProfit: null, trailingStopPct: 2 });
+  base.usdValue *= 0.97;
+  settlePositions(w, a);
+  expect(a.fills[0].trigger?.kind).toBe('stopLoss');
+});
+
+it('checks price and size before mutation and accounts for partial JPY P&L in USD', () => {
+  const { w, a, order } = setup();
+  for (const patch of [
+    { limitPrice: 0 },
+    { limitPrice: Infinity },
+    { trailingStopPct: -1 },
+    { trailingStopPct: 51 },
+  ]) {
+    expect(orderSchema.safeParse(order(patch)).success).toBe(false);
+  }
+  const p = openPosition(w, a, order({ side: 'sell', pair: 'USD/JPY' }));
+  const before = structuredClone(a);
+  for (const size of [0, -2, 1001, 0.5, NaN])
+    expect(() => closePosition(w, a, p.id, undefined, size)).toThrow();
+  expect(a).toEqual(before);
+  const jpy = economy(w, 'JPY');
+  jpy.usdValue *= 1.01;
+  closePosition(w, a, p.id, undefined, 300);
+  expect(a.fills[0].pnl).toBeCloseTo((p.entry - a.fills[0].price) * 300 * jpy.usdValue, 10);
+});

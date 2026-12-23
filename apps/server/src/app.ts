@@ -1,3 +1,4 @@
+import { SaveStore } from './saves';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
@@ -6,6 +7,11 @@ import { z, ZodError } from 'zod';
 import {
   controlSchema,
   orderSchema,
+  tradeCommandSchema,
+  crisisCommandSchema,
+  closeSchema,
+  saveSchema,
+  protectionSchema,
   pairSchema,
   sessionCreateSchema,
   suggestionSchema,
@@ -23,6 +29,7 @@ import { BaselineError } from './twelve-data.ts';
 export function createApp(
   options: {
     timer?: boolean;
+    saveDirectory?: string;
     logger?: boolean;
     baseline?: BaselineProvider;
     agent?: {
@@ -35,6 +42,7 @@ export function createApp(
 ) {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 16_384 });
   const sessions = new Map<string, Session>();
+  const saves = new SaveStore(options.saveDirectory ?? process.env.FX_SAVE_DIR);
   const demo = new DemoBaselineProvider();
   const baselineStatus: BaselineStatus = {
     referenceAvailable: !!options.baseline,
@@ -123,6 +131,37 @@ export function createApp(
       return s.snapshot(selectedPair);
     });
   });
+  app.post('/api/sessions/:id/save', async (req) => {
+    const s = get(req.params);
+    const { key } = saveSchema.parse(req.body);
+    const selected = sessionPair(s, req.query);
+    return s.exclusive(async () => {
+      await s.syncClock();
+      const game = s.capture(selected);
+      await saves.put(key, game);
+      return game.info;
+    });
+  });
+  app.post('/api/saves/load', async (req, reply) => {
+    const { key } = saveSchema.parse(req.body);
+    if (sessions.size + creating >= 100)
+      return reply.code(503).send({ error: '当前会话数量已满，请稍后再试' });
+    creating++;
+    try {
+      const game = await saves.get(key);
+      const s = new Session(undefined, game.baseline, {
+        restore: game,
+        externalProvider: options.agent?.provider,
+        agentMessage: options.agent?.message,
+        agentDeadlineMs: options.agent?.deadlineMs,
+      });
+      const snapshot = s.snapshot(game.info.pair);
+      sessions.set(s.id, s);
+      return reply.code(201).send(snapshot);
+    } finally {
+      creating--;
+    }
+  });
   app.post('/api/sessions', async (req, reply) => {
     const mode = sessionCreateSchema.parse(req.body ?? {}).baseline ?? baselineStatus.defaultMode;
     const provider = mode !== 'reference' ? demo : options.baseline;
@@ -178,6 +217,26 @@ export function createApp(
       return s.snapshot(selectedPair);
     });
   });
+  app.post('/api/sessions/:id/crisis', async (req) => {
+    const s = get(req.params),
+      input = crisisCommandSchema.parse(req.body);
+    const selected = sessionPair(s, req.query);
+    return s.exclusive(async () => {
+      await s.syncClock();
+      s.crisis(input);
+      return s.snapshot(selected);
+    });
+  });
+  app.post('/api/sessions/:id/trade', async (req) => {
+    const s = get(req.params),
+      input = tradeCommandSchema.parse(req.body);
+    const selected = sessionPair(s, req.query);
+    return s.exclusive(async () => {
+      await s.syncClock();
+      s.trade(input);
+      return s.snapshot(selected);
+    });
+  });
   app.post('/api/sessions/:id/orders', async (req) => {
     const s = get(req.params),
       order = orderSchema.parse(req.body);
@@ -189,13 +248,35 @@ export function createApp(
       return s.snapshot(selectedPair);
     });
   });
+  app.post('/api/sessions/:id/orders/:orderId/cancel', async (req) => {
+    const s = get(req.params);
+    const { orderId } = z.object({ orderId: z.string().uuid() }).parse(req.params);
+    const selected = sessionPair(s, req.query);
+    return s.exclusive(async () => {
+      await s.syncClock();
+      s.cancelOrder(orderId);
+      return s.snapshot(selected);
+    });
+  });
+  app.post('/api/sessions/:id/positions/:positionId/protection', async (req) => {
+    const s = get(req.params),
+      { positionId } = z.object({ positionId: z.string().regex(/^pos-\d+$/) }).parse(req.params);
+    const levels = protectionSchema.parse(req.body);
+    const selectedPair = sessionPair(s, req.query);
+    return s.exclusive(async () => {
+      await s.syncClock();
+      s.protect(positionId, levels);
+      return s.snapshot(selectedPair);
+    });
+  });
   app.post('/api/sessions/:id/positions/:positionId/close', async (req) => {
     const s = get(req.params),
       { positionId } = z.object({ positionId: z.string().regex(/^pos-\d+$/) }).parse(req.params);
     const selectedPair = sessionPair(s, req.query);
+    const body = closeSchema.parse(req.body ?? {});
     return s.exclusive(async () => {
       await s.syncClock();
-      s.close(positionId);
+      s.close(positionId, 'units' in body ? body : undefined);
       return s.snapshot(selectedPair);
     });
   });

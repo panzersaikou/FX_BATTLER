@@ -1,8 +1,14 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   type Snapshot,
+  type TradeCommand,
+  crisisCommandSchema,
+  type CrisisCommand,
+  type SaveInfo,
+  type Account,
   type Pair,
   type OrderRequest,
+  type Protection,
   type AgentStatus,
   type ScenarioProvider,
   type AgentObservation,
@@ -24,9 +30,15 @@ import {
   quote,
   accountView,
   applyEvent,
-  openPosition,
+  submitOrder,
+  tradeCommand,
+  crisisCommand,
+  cancelLimit,
+  saveWorld,
+  restoreWorld,
   closePosition,
-  enforceMargin,
+  settlePositions,
+  setProtection,
   historicalBaseline,
   baselineDataset,
   openingBriefs,
@@ -36,7 +48,24 @@ import {
 import { LocalScenarioProvider, validateDecision, AgentFailure } from '@fx/agents';
 import { AgentQueue } from './agent-queue';
 
+export interface GameSave {
+  version: 1;
+  info: SaveInfo;
+  world: Parameters<typeof restoreWorld>[0];
+  account: Account;
+  baseline: MarketBaseline;
+  speed: SimulationSpeed;
+  pendingSeconds: number;
+  requests: [string, string][];
+  openingBriefs: OpeningBrief[];
+  suggestions: EventSuggestion[];
+  agent: AgentStatus;
+  counters: ReturnType<AgentQueue['checkpoint']>;
+}
+
 export class Session {
+  private previousJobs: AgentStatus['jobs'] = [];
+  private counters = { sequence: 0, count: 0 };
   readonly id = randomUUID();
   readonly world: World;
   readonly account = createAccount();
@@ -72,6 +101,7 @@ export class Session {
     private provider: ScenarioProvider = new LocalScenarioProvider(),
     private baseline: MarketBaseline = historicalBaseline(),
     options: {
+      restore?: GameSave;
       now?: () => number;
       seed?: number;
       externalProvider?: AgentProvider;
@@ -81,13 +111,42 @@ export class Session {
       agentDeadlineMs?: number;
     } = {},
   ) {
-    this.baseline = structuredClone(baseline);
-    this.world = createWorld(options.seed ?? randomInt(1, 2 ** 30), baseline.rates, {
-      roster: baseline.roster,
-      jitter: baseline.kind === 'historical',
-    });
+    const saved = options.restore && structuredClone(options.restore);
+    if (saved && saved.version !== 1) throw new SimulationError('不支持此版本的存档');
+    this.baseline = saved?.baseline ?? structuredClone(baseline);
+    this.world = saved
+      ? restoreWorld(saved.world)
+      : createWorld(options.seed ?? randomInt(1, 2 ** 30), baseline.rates, {
+          roster: baseline.roster,
+          jitter: baseline.kind === 'historical',
+        });
     this.now = options.now ?? (() => performance.now());
-    this.openingBriefs = openingBriefs(this.world.economies);
+    this.openingBriefs = saved?.openingBriefs ?? openingBriefs(this.world.economies);
+    if (saved) {
+      this.account = saved.account;
+      this.speed = saved.speed;
+      this.pendingSeconds = saved.pendingSeconds;
+      this.requests = new Map(saved.requests);
+      this.suggestions = saved.suggestions;
+      for (const suggestion of this.suggestions)
+        if (suggestion.status === 'generating') {
+          suggestion.status = 'queued';
+          suggestion.reason = '读档后等待重新处理。';
+        }
+      this.counters = saved.counters;
+      this.agent = saved.agent;
+      this.agent.mode = 'local';
+      this.previousJobs = this.agent.jobs;
+      for (const job of this.agent.jobs)
+        if (['queued', 'generating', 'ready'].includes(job.status)) {
+          job.status = 'cancelled';
+          job.reason = '读档后不沿用未完成的外部任务。';
+        }
+      if (this.agent.phase === 'generating' || this.agent.phase === 'ready') {
+        this.agent.phase = 'observing';
+        this.agent.summary = '已恢复世界，未完成的外部任务已取消。';
+      }
+    }
     this.lastWallMs = this.now();
     this.agent.availability = options.offline
       ? 'offline'
@@ -100,7 +159,7 @@ export class Session {
         ? '离线 HTML 使用本地导演；外部 Agent 需要运行后端。'
         : options.externalProvider
           ? '后端 Agent 已配置，远端调用将在事件排程时验证。'
-          : this.agent.configurationMessage);
+          : '尚未配置 Agent 密钥；当前使用本地导演。');
     if (options.externalProvider) {
       this.director = new AgentQueue(
         options.externalProvider,
@@ -109,8 +168,35 @@ export class Session {
         () => this.directorChanged(),
         options.agentDeadlineMs,
       );
-      this.agent.mode = options.agentMode ?? 'local';
+      this.director.resumeCounters(this.counters);
+      if (!saved) this.agent.mode = options.agentMode ?? 'local';
     }
+  }
+  // Internal checkpoint only. The API returns the summary, never the RNG or world.
+  capture(pair: Pair): GameSave {
+    if (!this.world.pairs.includes(pair)) throw new SimulationError('本局不支持该货币对');
+    const info: SaveInfo = {
+      savedAt: Date.now(),
+      minute: this.world.minute,
+      pair,
+      equity: accountView(this.world, this.account).equity,
+      positions: this.account.positions.length,
+      pending: this.account.limitOrders.filter((o) => o.status === 'pending').length,
+    };
+    return structuredClone({
+      version: 1,
+      info,
+      world: saveWorld(this.world),
+      account: this.account,
+      baseline: this.baseline,
+      speed: this.speed,
+      pendingSeconds: this.pendingSeconds,
+      requests: [...this.requests],
+      openingBriefs: this.openingBriefs,
+      suggestions: this.suggestions,
+      agent: { ...this.agent, configurationMessage: '' },
+      counters: this.director?.checkpoint() ?? this.counters,
+    });
   }
   exclusive<T>(fn: () => Promise<T> | T): Promise<T> {
     const next = this.queue.then(fn);
@@ -156,7 +242,7 @@ export class Session {
     const surpriseChance = 1 - Math.pow(1 - 0.008, 1 / 300);
     for (let i = 0; i < seconds; i++) {
       if (this.disposed) break;
-      advanceMarket(this.world, () => enforceMargin(this.world, this.account), 1);
+      advanceMarket(this.world, () => settlePositions(this.world, this.account), 1);
       if (this.director?.ready.length) await this.flushDirector();
       const due = this.suggestions.find(
         (s) => s.status === 'queued' && this.world.minute + 1e-9 >= s.dueAt,
@@ -170,7 +256,6 @@ export class Session {
         await this.direct('report');
         this.agent.nextReport += 180;
       } else if (this.world.eventRandom.uniform() < surpriseChance) await this.direct('surprise');
-      enforceMargin(this.world, this.account);
       // Long catch-up stays responsive without dropping simulation time, events or margin checks.
       if ((i + 1) % 3600 === 0 && i + 1 < seconds)
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -228,7 +313,7 @@ export class Session {
   }
   private directorChanged() {
     if (!this.director || this.disposed) return;
-    this.agent.jobs = this.director.jobs;
+    this.agent.jobs = [...this.previousJobs, ...this.director.jobs].slice(-24);
     if (this.agent.jobs.some((j) => j.status === 'generating' || j.status === 'queued')) {
       this.agent.phase = 'generating';
       this.agent.summary = '正在后台生成情景，行情和交易继续运行。';
@@ -320,7 +405,7 @@ export class Session {
           ? '外部生成不可用，已按当前状态使用本地情景降级。'
           : '已通过发生时的经济校验，价格由经济引擎计算。';
     }
-    enforceMargin(this.world, this.account);
+    settlePositions(this.world, this.account);
     this.agent.accepted++;
     if (generator === 'external') this.agent.externalAccepted++;
     if (generator === 'fallback') this.agent.fallbacks++;
@@ -414,20 +499,64 @@ export class Session {
       );
     }
   }
+  crisis(raw: CrisisCommand) {
+    const input = crisisCommandSchema.parse(raw);
+    const key = input.requestId;
+    const body = JSON.stringify(input);
+    const prior = this.requests.get(key);
+    if (prior) {
+      if (prior !== body) throw new SimulationError('重复请求的内容不一致');
+      return;
+    }
+    const w = this.world;
+    const error = crisisCommand(w.financial, w.economies, w.affairs.relations, w.minute, input);
+    if (error) throw new SimulationError(error);
+    this.requests.set(key, body);
+    this.revision++;
+  }
+  trade(input: TradeCommand) {
+    const key = input.type === 'schedule' ? input.requestId : 'trade-cancel-' + input.id;
+    const body = JSON.stringify(input);
+    const prior = this.requests.get(key);
+    if (prior) {
+      if (prior !== body) throw new SimulationError('重复请求的内容不一致');
+      return;
+    }
+    const error = tradeCommand(this.world.affairs, this.world.tradeLinks, this.world.minute, input);
+    if (error) throw new SimulationError(error);
+    this.requests.set(key, body);
+    this.revision++;
+  }
   order(input: OrderRequest) {
     const body = JSON.stringify(input),
       prior = this.requests.get(input.requestId);
     if (prior) {
-      if (prior !== body) throw new Error('重复请求的内容不一致');
+      if (prior !== body) throw new SimulationError('重复请求的内容不一致');
       return;
     }
-    openPosition(this.world, this.account, input);
+    if (!this.world.pairs.includes(input.pair)) throw new SimulationError('本局不支持该货币对');
+    submitOrder(this.world, this.account, input);
     this.requests.set(input.requestId, body);
     this.revision++;
     // Keep all successful keys for this bounded, in-memory session: eviction would permit replay.
   }
-  close(id: string) {
-    closePosition(this.world, this.account, id);
+  cancelOrder(id: string) {
+    cancelLimit(this.world, this.account, id);
+    this.revision++;
+  }
+  protect(id: string, levels: Protection) {
+    setProtection(this.world, this.account, id, levels);
+    this.revision++;
+  }
+  close(id: string, partial?: { units: number; requestId: string }) {
+    const body = JSON.stringify({ id, units: partial?.units });
+    if (partial && this.requests.has(partial.requestId)) {
+      if (this.requests.get(partial.requestId) !== body)
+        throw new SimulationError('重复请求的内容不一致');
+      return;
+    }
+    closePosition(this.world, this.account, id, undefined, partial?.units);
+    if (partial) this.requests.set(partial.requestId, body);
     this.revision++;
   }
   snapshot(pair: Pair): Snapshot {
@@ -468,6 +597,8 @@ export class Session {
       suggestions: this.suggestions,
       macro: this.world.macro,
       tradeLinks: this.world.tradeLinks,
+      affairs: this.world.affairs,
+      financial: this.world.financial,
       account: accountView(this.world, this.account),
       agent: this.agent,
     };

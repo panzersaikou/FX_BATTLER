@@ -3196,3 +3196,346 @@ select {
 .agent-job-state.rejected {
   color: #d9b07a;
 }
+
+.order-protection {
+  margin-top: 13px;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.protection-order,
+.protection-position {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #bdcfae;
+  border-radius: 5px;
+}
+.protection-order {
+  width: 100%;
+  padding: 8px;
+  background: #151b13;
+  border: 1px solid #36422f;
+}
+.protection-order > span:first-of-type {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.protection-order:hover,
+.protection-position:hover {
+  color: var(--lime);
+  background: #232f1e;
+}
+.protection-position {
+  flex-direction: column;
+  align-items: start;
+  border: 1px solid #384431;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+.protection-values {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 2px 8px;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.trigger-detail {
+  display: block;
+  margin-top: 5px;
+  font-size: 10px;
+  color: #a2b398;
+}
+.protection-dialog {
+  color: #e4e8df;
+  width: min(440px, 94vw);
+  padding: 26px;
+  max-height: 92dvh;
+}
+.protection-dialog::backdrop {
+  background: #050a06bb;
+  backdrop-filter: blur(5px);
+}
+.protection-quote,
+.protection-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #9fb295;
+  font-size: 11px;
+  margin-bottom: 20px;
+}
+.protection-quote {
+  border-block: 1px solid #34432b;
+  padding: 15px 0;
+}
+.protection-quote b,
+.protection-quote strong {
+  color: #e4e8df;
+  font-size: 15px;
+  font-weight: 500;
+}
+.protection-quote small,
+.protection-quote strong {
+  display: block;
+  margin-top: 4px;
+}
+.protection-quote > div:last-child {
+  text-align: right;
+}
+.protection-estimate {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.protection-estimate b {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.protection-field label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.protection-field .number-field,
+.protection-presets {
+  width: 100%;
+}
+.protection-field .number-field input:focus-visible {
+  outline: none;
+}
+.protection-field .number-field:focus-within {
+  border-color: var(--lime);
+}
+.protection-presets {
+  display: flex;
+  gap: 6px;
+}
+.protection-presets button {
+  flex: 1;
+  padding: 7px 0;
+  border: 1px solid #3a4732;
+  background: #222d1d;
+  color: #c4d7b7;
+  border-radius: 5px;
+}
+.protection-presets button:last-child {
+  background: none;
+}
+.protection-dialog .modal-actions {
+  margin-top: 14px;
+}
+@media (min-width: 701px) and (max-width: 1000px) {
+  .order-protection {
+    grid-column: 1/-1;
+    grid-row: 5;
+  }
+  .order-panel .order-note {
+    grid-row: 6;
+  }
+}
+@media (max-width: 600px) {
+  .protection-dialog {
+    padding: 20px 16px;
+  }
+  .protection-presets button {
+    padding: 10px 0;
+  }
+  .protection-field input {
+    font-size: 16px;
+  }
+  .positions-panel td,
+  .positions-panel th {
+    padding: 12px 10px;
+  }
+}
+
+.game-actions,
+.order-modes,
+.save-buttons,
+.save-write {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.game-actions {
+  flex-shrink: 0;
+}
+.order-modes {
+  padding: 3px;
+  gap: 2px;
+  background: #101710;
+  border-radius: 6px;
+  border: 1px solid #30392b;
+}
+.order-modes button {
+  font-size: 11px;
+  color: #94a38d;
+  padding: 5px 9px;
+  border-radius: 4px;
+}
+.order-modes button[aria-pressed='true'] {
+  color: var(--lime);
+  background: #2e3d23;
+}
+.limit-entry {
+  margin-bottom: 12px;
+}
+.limit-entry label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: #b5c4ae;
+}
+.limit-entry p {
+  margin-top: 6px;
+  font-size: 10px;
+}
+.limit-entry .muted {
+  color: #9ba78f;
+}
+.limit-entry .number-field:focus-within,
+.partial-dialog .number-field:focus-within {
+  border-color: var(--lime);
+}
+.trail-field {
+  border-top: 1px solid #34432b;
+  padding-top: 14px;
+}
+.protection-position .protection-values {
+  max-width: 170px;
+  justify-content: start;
+}
+.protection-values .accent {
+  color: var(--amber);
+}
+.partial-close {
+  margin-right: 8px;
+}
+.cancel-limit {
+  margin-left: 10px;
+}
+.save-dialog,
+.partial-dialog {
+  width: min(464px, 94vw);
+  padding: 26px;
+  color: #e4e8df;
+  max-height: 92dvh;
+  white-space: normal;
+  font-family: inherit;
+}
+.partial-dialog {
+  width: min(400px, 94vw);
+  text-align: left;
+}
+.partial-dialog .protection-presets {
+  margin: 10px 0 16px;
+}
+.partial-dialog .field-label {
+  font-size: 12px;
+}
+.save-slot {
+  margin: 14px 0;
+  padding: 14px;
+  background: #131a11;
+  border-radius: 8px;
+  border: 1px solid #32432d;
+}
+.save-slot > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.save-slot b {
+  font-size: 13px;
+  color: #cadcbe;
+}
+.save-slot strong {
+  font-size: 13px;
+  color: #dbeacb;
+  display: block;
+  margin: 10px 0 3px;
+}
+.save-slot span {
+  font-size: 11px;
+  color: #9fb295;
+}
+.save-slot .accent {
+  color: var(--amber);
+}
+.save-buttons {
+  justify-content: end;
+  margin-top: 8px;
+}
+.save-buttons button {
+  padding: 8px 12px;
+  font-size: 12px;
+  border-radius: 5px;
+}
+.save-buttons .save-write {
+  border: 1px solid #455837;
+  color: var(--lime);
+  background: #26351d;
+}
+.save-dialog::backdrop,
+.partial-dialog::backdrop {
+  background: #050a06bb;
+  backdrop-filter: blur(5px);
+}
+body:has(dialog.modal[open]) {
+  overflow: hidden;
+}
+@media (max-width: 700px) {
+  .game-actions {
+    flex-direction: column;
+    gap: 6px;
+    align-items: stretch;
+  }
+  .game-actions .new-session {
+    margin-top: 0;
+    justify-content: center;
+  }
+  .positions-heading {
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+  .position-tabs {
+    gap: 10px;
+  }
+  .position-tabs button {
+    white-space: nowrap;
+  }
+  .positions-heading > .muted {
+    margin: 6px 0;
+  }
+  .save-dialog,
+  .partial-dialog {
+    padding: 20px 16px;
+  }
+  .partial-dialog input,
+  .limit-entry input {
+    font-size: 16px;
+  }
+  .partial-close,
+  .cancel-limit {
+    padding: 8px 10px;
+  }
+}
+
+.limit-entry .number-field input:focus-visible,
+.partial-dialog .number-field input:focus-visible {
+  outline: none;
+}
+.partial-dialog {
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+}

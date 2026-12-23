@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, Network, TrendingUp } from 'lucide-react';
-import type { Currency, Snapshot } from '@fx/contracts';
+import { policyLabels, relationKey, type Currency, type Snapshot } from '@fx/contracts';
 import { EconomyCards } from './EconomyCards';
 import { DomesticDashboard } from './DomesticDashboard';
 import { clock, day, signed } from '../lib/format';
@@ -9,6 +9,7 @@ export function EconomyDashboard({ snapshot: s }: { snapshot: Snapshot }) {
   const [selected, setSelected] = useState<Currency>('EUR');
   const e = s.economies.find((e) => e.currency === selected)!,
     m = e.macro;
+  const risk = s.financial.readings.find((r) => r.currency === selected)!;
   const history = s.macro.history.filter((t) => t.economy === selected).slice(0, 8);
   const partners = s.tradeLinks
     .filter((link) => link.importer === selected)
@@ -71,6 +72,19 @@ export function EconomyDashboard({ snapshot: s }: { snapshot: Snapshot }) {
         </div>
         <div className="macro-context">
           <span>
+            金融风险 <b>{risk.scores[risk.highest]} / 100</b>
+          </span>
+          <span>
+            政府政策{' '}
+            <b>{policyLabels[s.affairs.policies.find((p) => p.currency === selected)!.stance]}</b>
+          </span>
+          {s.affairs.effects[selected] && (
+            <span>
+              贸易措施 · 外需 <b>{signed(s.affairs.effects[selected].demand)}</b>　进口成本目标{' '}
+              <b>{signed(s.affairs.effects[selected].costPct)}%</b>
+            </span>
+          )}
+          <span>
             增长预期 <b>{m.growthExpectation.toFixed(2)}%</b>
           </span>
           <span>
@@ -108,7 +122,8 @@ export function EconomyDashboard({ snapshot: s }: { snapshot: Snapshot }) {
                   <span>
                     <b>{partner.name}</b>
                     <small>
-                      {partner.currency} · 增长 {partner.growth.toFixed(2)}%
+                      {partner.currency} · 增长 {partner.growth.toFixed(2)}% · 关系{' '}
+                      {s.affairs.relations[relationKey(selected, partner.currency)]}
                     </small>
                   </span>
                   <span className="trade-weight">
