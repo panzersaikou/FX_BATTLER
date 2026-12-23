@@ -38,13 +38,13 @@
 }
 .crisis-view p {
   font-size: 12px;
-  color: #a1ad9f;
+  color: var(--secondary);
   line-height: 1.8;
 }
 .crisis-view .panel-title > span,
 .crisis-status,
 .crisis-history div {
-  color: #9aa994;
+  color: var(--secondary);
   font-size: 11px;
 }
 .crisis-status {
@@ -60,11 +60,11 @@
   background: #392921;
 }
 .crisis-view select {
-  border: 1px solid #3a4737;
+  border: 1px solid var(--outline);
   border-radius: 6px;
   padding: 9px 12px;
-  background: #111612;
-  color: #e3eadf;
+  background: var(--bg);
+  color: var(--text);
   font-size: 13px;
   max-width: 55%;
 }
@@ -83,7 +83,7 @@
   padding: 14px 6% 20px 4%;
   gap: 7%;
   border-block: 1px solid var(--border);
-  background: radial-gradient(ellipse at 18% 60%, #1d2a1d 1%, #111712 66%);
+  background: radial-gradient(ellipse at 18% 60%, var(--raised) 1%, var(--bg) 66%);
 }
 .crisis-dial {
   width: 38%;
@@ -103,10 +103,10 @@
 }
 .risk-bars > div > div:first-child {
   font-size: 12px;
-  color: #c6cfc2;
+  color: var(--text);
 }
 .risk-track {
-  background: #2a352a;
+  background: var(--raised);
   height: 6px;
   border-radius: 4px;
   margin-top: 8px;
@@ -134,7 +134,7 @@
 }
 .crisis-stats > div {
   font-size: 11px;
-  color: #a4b19f;
+  color: var(--secondary);
   padding: 0 0 0 12%;
   border-left: 1px solid var(--border);
 }
@@ -145,7 +145,7 @@
   display: block;
   font-size: 18px;
   margin-top: 8px;
-  color: #e5ede1;
+  color: var(--text);
   font-weight: 500;
 }
 .crisis-history {
@@ -159,7 +159,7 @@
   height: 70px;
 }
 .crisis-history span:last-child {
-  font-size: 10px;
+  font-size: 11px;
 }
 .risk-note {
   padding: 13px 18px;
@@ -182,13 +182,13 @@
   min-height: 44px;
 }
 .crisis-choice {
-  border: 1px solid #384035;
-  background: #141915;
+  border: 1px solid var(--border);
+  background: var(--panel);
   border-radius: 7px;
   padding: 12px 14px;
   gap: 15px;
   flex: 1;
-  color: #dde5d8;
+  color: var(--text);
   text-align: left;
 }
 .crisis-choice:disabled {
@@ -198,18 +198,18 @@
   display: block;
   font-size: 11px;
   line-height: 1.6;
-  color: #a0ad9e;
+  color: var(--secondary);
   margin-top: 4px;
 }
 .crisis-choice svg {
   flex-shrink: 0;
-  color: #9aab93;
+  color: var(--secondary);
 }
 .crisis-choice i {
   border-radius: 50%;
   height: 13px;
   width: 13px;
-  border: 1px solid #55604e;
+  border: 1px solid var(--outline);
   margin-left: auto;
 }
 .crisis-choice[aria-pressed='true'] {
@@ -233,9 +233,9 @@
 .crisis-intensity,
 .crisis-loan,
 .crisis-pending {
-  background: #101612;
+  background: var(--bg);
   border-radius: 6px;
-  color: #b5bfae;
+  color: var(--secondary);
   padding: 12px;
   font-size: 12px;
 }
@@ -245,7 +245,7 @@
   font-weight: 500;
 }
 .crisis-loan {
-  color: #9dd0bd;
+  color: var(--blue);
   font-size: 11px;
 }
 .crisis-pending {
@@ -262,7 +262,7 @@
 }
 .crisis-pending strong {
   font-size: 16px;
-  color: #e6ecdf;
+  color: var(--text);
 }
 .crisis-log select {
   font-size: 11px;
@@ -283,7 +283,7 @@
   position: relative;
   padding: 0 5px 15px 17px;
   margin-left: 5px;
-  border-left: 1px solid #44513f;
+  border-left: 1px solid var(--outline);
   font-size: 12px;
 }
 .crisis-log li:last-child {
@@ -297,15 +297,15 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #85977b;
+  background: var(--muted);
 }
 .crisis-log li:last-child:before {
-  background: var(--lime);
-  box-shadow: 0 0 0 3px #2a3924;
+  background: var(--blue);
+  box-shadow: 0 0 0 3px var(--border);
 }
 .crisis-log time {
   font-weight: 400;
-  color: #abc399;
+  color: var(--secondary);
   font-size: 11px;
   margin-right: 14px;
 }
@@ -332,18 +332,18 @@
 }
 .crisis-partners button span {
   display: block;
-  background: #29352d;
+  background: var(--raised);
   border-radius: 4px;
   height: 5px;
 }
 .crisis-partners button i {
-  background: #86bea6;
+  background: var(--blue);
 }
 .crisis-partners button svg {
-  color: #9aaf92;
+  color: var(--secondary);
 }
 .crisis-partners button:hover {
-  background: #242d21;
+  background: var(--raised);
 }
 .crisis-partners p {
   margin-top: 8px;
@@ -360,19 +360,19 @@
 .global-risk button {
   text-align: left;
   padding: 11px;
-  border: 1px solid #343d32;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #111612;
+  background: var(--bg);
   font-size: 12px;
 }
 .global-risk button[aria-pressed='true'] {
-  background: #273423;
-  border-color: #7e976b;
+  background: var(--raised);
+  border-color: var(--blue);
 }
 .global-risk small {
   display: block;
-  color: #96a492;
-  font-size: 10px;
+  color: var(--secondary);
+  font-size: 11px;
   margin-top: 6px;
 }
 @media (min-width: 701px) and (max-height: 850px) {
@@ -427,7 +427,7 @@
   }
   .crisis-stats > div {
     padding-left: 9px;
-    font-size: 10px;
+    font-size: 11px;
   }
   .crisis-stats b {
     font-size: 14px;

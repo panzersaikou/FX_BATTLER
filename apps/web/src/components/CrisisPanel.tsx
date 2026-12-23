@@ -51,7 +51,7 @@ const captions = {
 const actions = { bank: '紧急流动性支持', debt: '紧急购债', fx: '回购本币' };
 const icons = { bank: Building2, debt: Landmark, fx: TrendingDown };
 const color = (n: number) =>
-  n >= crisisThreshold ? 'var(--red)' : n >= 50 ? 'var(--amber)' : 'var(--lime)';
+  n >= crisisThreshold ? 'var(--red)' : n >= 50 ? 'var(--amber)' : 'var(--blue)';
 const rank = (r: RiskReading) => r.scores[r.highest];
 const riskRanking = (s: Snapshot) => [...s.financial.readings].sort((a, b) => rank(b) - rank(a));
 const latest = (s: Snapshot) => s.financial.episodes.find(ongoingCrisis) ?? s.financial.episodes[0];
@@ -107,13 +107,13 @@ function RiskDial({ value }: { value: number }) {
       <text x="98" y="97" textAnchor="middle" fill={color(value)} fontSize="44" fontWeight="500">
         {value}
       </text>
-      <text x="98" y="118" textAnchor="middle" fill="#a6b2a2" fontSize="12">
+      <text x="98" y="118" textAnchor="middle" fill="var(--secondary)" fontSize="12">
         基础风险
       </text>
-      <text x="34" y="149" textAnchor="middle" fill="#879687" fontSize="11">
+      <text x="34" y="149" textAnchor="middle" fill="var(--muted)" fontSize="11">
         0
       </text>
-      <text x="163" y="149" textAnchor="middle" fill="#879687" fontSize="11">
+      <text x="163" y="149" textAnchor="middle" fill="var(--muted)" fontSize="11">
         100
       </text>
     </svg>
@@ -496,9 +496,11 @@ export function CrisisPanel({
             <span>
               {cooldown > s.minute
                 ? '自动触发暂停至 ' + when(cooldown) + '。'
-                : r.alerts === 1
-                  ? '已达预警线，下一次整点复核。'
-                  : '每个整点评估。同一主导风险连续两次达到 75 分，可自动触发危机。'}
+                : cooldown
+                  ? '需等风险回落至 65 分以下，才会重新监测下一次自动触发。'
+                  : r.alerts === 1
+                    ? '已达预警线，下一次整点复核。'
+                    : '每个整点评估。同一主导风险连续两次达到 75 分，可自动触发危机。'}
               {incoming > 0 ? ' 当前受外部冲击 +' + incoming.toFixed(1) + ' 分。' : ''}
               {currency === 'DKK' && s.economies.some((e) => e.currency === 'EUR')
                 ? ' 丹麦克朗相对欧元的波动受联系汇率限制。'

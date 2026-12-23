@@ -63,6 +63,7 @@ globalThis.fetch = async (input, init) => {
       return new Response(null, { status: 204 });
     }
     const pair = pairSchema.parse(url.searchParams.get('pair') ?? 'EUR/USD') as Pair;
+    if (!session.world.pairs.includes(pair)) throw new Error('本局不支持该货币对');
     return await session.exclusive(async () => {
       if (method === 'POST' && parts[3] === 'control') {
         await session.control(controlSchema.parse(body));
@@ -107,9 +108,13 @@ globalThis.fetch = async (input, init) => {
         session.close(parts[4], 'units' in close ? close : undefined);
       } else if (method === 'GET' && parts.length === 3) {
         await session.syncClock();
+        if (url.searchParams.get('since') === pair + '@' + session.revision)
+          return new Response(null, { status: 204 });
       } else {
         return response({ error: '离线预览不支持此操作' }, 404);
       }
+      if (method === 'GET' && url.searchParams.get('compact') === '1')
+        return response(session.compactSnapshot(pair));
       return response(session.snapshot(pair));
     });
   } catch (error) {

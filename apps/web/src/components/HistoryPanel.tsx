@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { currencies, type FxHistory, type Pair } from '@fx/contracts';
-import { historyCross, weeklyHistory } from '@fx/simulation';
+import { historyCross, weeklyHistory } from '@fx/simulation/history';
+import { modelId, observations, trainSize, fit, pairVolatility } from '@fx/simulation/estimation';
 import { price, signed } from '../lib/format';
 
-export function HistoryPanel() {
+export function HistoryPanel({ volatilityModel }: { volatilityModel?: string }) {
   const [data, setData] = useState<FxHistory | null>(null),
     [error, setError] = useState(''),
     [attempt, setAttempt] = useState(0);
@@ -29,6 +30,11 @@ export function HistoryPanel() {
     };
   }, [attempt]);
   const daily = useMemo(() => (data ? historyCross(data, base, quote) : []), [data, base, quote]);
+  const estimate = useMemo(() => {
+    if (!data || volatilityModel !== modelId) return null;
+    const { returns, dates } = observations(data);
+    return { matrix: fit(returns).matrix, trainingEnd: dates[trainSize] };
+  }, [data, volatilityModel]);
   const weekly = useMemo(() => weeklyHistory(daily), [daily]);
   if (error)
     return (
@@ -42,6 +48,7 @@ export function HistoryPanel() {
     first = daily[0],
     selected = weekly[hover ?? weekly.length - 1];
   const pair = `${base}/${quote}` as Pair;
+  const modeled = estimate ? pairVolatility(estimate.matrix, base, quote) : null;
   const lo = Math.min(...weekly.map((x) => x[1])),
     hi = Math.max(...weekly.map((x) => x[1]));
   const start = first ? Date.parse(first[0]) : 0,
@@ -86,6 +93,24 @@ export function HistoryPanel() {
           美联储 H.10 / FRED，经公开镜像固定版本导入。19 种非美元货币 + USD 基准，可计算 190
           组无方向交叉组合。不是实时成交价，不含点差或日内高低价。
         </p>
+      </div>
+      <div className="model-note">
+        <b>{pair} · 本局波动参数</b>
+        {modeled !== null ? (
+          <span>
+            {' '}
+            日波动率基准 {(modeled * 100).toFixed(3)}% · 截至 {estimate?.trainingEnd} 的 {trainSize}{' '}
+            个日收益样本。宏观冲击和市场状态会改变实际波动。
+          </span>
+        ) : (
+          <span>
+            {volatilityModel !== modelId
+              ? '旧存档沿用原波动参数。'
+              : [base, quote].includes('DKK')
+                ? '丹麦克朗沿用欧元汇率区间模型。'
+                : '该组合包含未校准的货币，使用情景参数。'}
+          </span>
+        )}
       </div>
       <div className="history-controls">
         <label>
@@ -172,10 +197,10 @@ export function HistoryPanel() {
                   x2="860"
                   y1={y(lo + (hi - lo) * v)}
                   y2={y(lo + (hi - lo) * v)}
-                  stroke="#354035"
+                  stroke="var(--border)"
                   strokeDasharray="4 6"
                 />
-                <text x="45" y={y(lo + (hi - lo) * v) - 6} fill="#94a190" fontSize="11">
+                <text x="45" y={y(lo + (hi - lo) * v) - 6} fill="var(--secondary)" fontSize="11">
                   {price(lo + (hi - lo) * v, pair)}
                 </text>
               </g>
@@ -183,14 +208,16 @@ export function HistoryPanel() {
             <polyline
               points={weekly.map((p) => `${x(p[0])},${y(p[1])}`).join(' ')}
               fill="none"
-              stroke="#b8dc91"
+              stroke="var(--blue)"
               strokeWidth="2"
             />
-            {selected && <circle cx={x(selected[0])} cy={y(selected[1])} r="4" fill="#e5efda" />}
-            <text x="40" y="278" fill="#94a190" fontSize="12">
+            {selected && (
+              <circle cx={x(selected[0])} cy={y(selected[1])} r="4" fill="var(--text)" />
+            )}
+            <text x="40" y="278" fill="var(--secondary)" fontSize="12">
               {first[0]}
             </text>
-            <text x="860" y="278" textAnchor="end" fill="#94a190" fontSize="12">
+            <text x="860" y="278" textAnchor="end" fill="var(--secondary)" fontSize="12">
               {last[0]}
             </text>
           </svg>
@@ -214,8 +241,7 @@ export function HistoryPanel() {
           条观测。
         </p>
         <p>
-          游戏经济起点仍是可比的 2023 年年度统计；这个档案用于研究，不会把 2026 汇率静默混入 2023
-          宏观状态。统计来源相隔多年时，不能声称是一套当前真实经济快照。
+          新局用日收益估计波动和相关性。默认经济起点仍取自 2023 年的统计数据。两个口径各自独立。
         </p>
         <a href={data.sourceUrl} target="_blank" rel="noreferrer">
           查看固定版本原始 CSV ↗

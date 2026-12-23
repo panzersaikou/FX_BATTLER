@@ -6,6 +6,7 @@ import {
   protectionMark,
   trailingPrice,
   limitReached,
+  entryPrice,
   tradingFeeRate,
   slippageRate,
   type Snapshot,
@@ -119,14 +120,7 @@ function ProtectionDialog({
   const issue = protectionError(side, mark, next);
   const [base, counter] = pair.split('/');
   const counterUsd = snapshot.economies.find((e) => e.currency === counter)!.usdValue;
-  const marketEntry = long ? q.ask + q.mid * slippageRate : q.bid - q.mid * slippageRate;
-  const entry =
-    position?.entry ??
-    (limitPrice === undefined
-      ? marketEntry
-      : pending
-        ? limitPrice
-        : (long ? Math.min : Math.max)(marketEntry, limitPrice));
+  const entry = position?.entry ?? entryPrice(q, side, limitPrice);
   const entryScale = base === 'USD' ? 1 : mark / liveMark;
   const entryFee = position?.entryFee ?? units * q.mid * counterUsd * entryScale * tradingFeeRate;
   // Hold the spread in bps constant and assume no gap. For cross pairs,

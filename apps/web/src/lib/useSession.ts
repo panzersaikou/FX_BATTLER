@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { expandSnapshot, type CompactSnapshot } from '@fx/contracts';
 import type { BaselineMode, BaselineStatus, Pair, Snapshot, SaveInfo } from '@fx/contracts';
+
+function sessionKey(next?: string | null) {
+  try {
+    if (next === undefined) return sessionStorage.getItem('fx-session');
+    if (next === null) sessionStorage.removeItem('fx-session');
+    else sessionStorage.setItem('fx-session', next);
+  } catch {
+    // Private browsing or file origins may disallow storage. Play in memory.
+  }
+  return null;
+}
 
 class RequestError extends Error {
   constructor(
@@ -32,6 +44,7 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('');
   const sessionId = useRef<string | null>(null),
+    latest = useRef<Snapshot | null>(null),
     activePair = useRef(pair),
     mounted = useRef(true),
     mutation = useRef(false);
@@ -43,9 +56,10 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
       data.chartPair !== activePair.current
     )
       return;
-    setSnapshot((old) =>
-      old?.sessionId === data.sessionId && old.revision > data.revision ? old : data,
-    );
+    const old = latest.current;
+    if (old?.sessionId === data.sessionId && old.revision > data.revision) return;
+    latest.current = data;
+    setSnapshot(data);
   }, []);
   const initialize = useCallback(async () => {
     setBusy(true);
@@ -53,7 +67,7 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
     try {
       const status = await request<BaselineStatus>('/api/baseline');
       if (mounted.current) setBaselineStatus(status);
-      const saved = sessionStorage.getItem('fx-session');
+      const saved = sessionKey();
       let data: Snapshot;
       if (saved) {
         try {
@@ -62,13 +76,13 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
           );
         } catch (error) {
           if (!(error instanceof RequestError) || error.status !== 404) throw error;
-          sessionStorage.removeItem('fx-session');
+          sessionKey(null);
           data = await request<Snapshot>('/api/sessions', {});
         }
       } else data = await request<Snapshot>('/api/sessions', {});
       if (!mounted.current) return;
       sessionId.current = data.sessionId;
-      sessionStorage.setItem('fx-session', data.sessionId);
+      sessionKey(data.sessionId);
       if (data.chartPair !== activePair.current)
         data = await request<Snapshot>(
           `/api/sessions/${data.sessionId}?pair=${encodeURIComponent(activePair.current)}`,
@@ -88,17 +102,27 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
     };
   }, [initialize]);
   useEffect(() => {
-    let stopped = false;
+    let stopped = false,
+      inFlight = false;
     const poll = async () => {
-      if (sessionId.current && !mutation.current)
-        try {
-          const data = await request<Snapshot>(
-            `/api/sessions/${sessionId.current}?pair=${encodeURIComponent(pair)}`,
-          );
-          if (!stopped) apply(data);
-        } catch (e) {
-          if (!stopped) setError(e instanceof Error ? e.message : '行情连接失败');
-        }
+      const id = sessionId.current;
+      if (!id || mutation.current || inFlight) return;
+      inFlight = true;
+      try {
+        const cached = latest.current;
+        const query = new URLSearchParams({ pair, compact: '1' });
+        if (cached?.sessionId === id && cached.chartPair === pair)
+          query.set('since', pair + '@' + cached.revision);
+        const data = await request<Snapshot | CompactSnapshot | undefined>(
+          '/api/sessions/' + id + '?' + query,
+        );
+        if (!stopped && data) apply('quoteVolatility' in data ? expandSnapshot(data) : data);
+      } catch (e) {
+        if (!stopped && sessionId.current === id)
+          setError(e instanceof Error ? e.message : '行情连接失败');
+      } finally {
+        inFlight = false;
+      }
     };
     void poll();
     const timer = setInterval(() => void poll(), 1000);
@@ -218,7 +242,7 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
           : await request<Snapshot>(
               `/api/sessions/${newSession.sessionId}?pair=${encodeURIComponent(selected)}`,
             );
-      sessionStorage.setItem('fx-session', data.sessionId);
+      sessionKey(data.sessionId);
       sessionId.current = data.sessionId;
       activePair.current = selected;
       onPairChange?.(selected);

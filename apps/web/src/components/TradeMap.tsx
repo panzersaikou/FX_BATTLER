@@ -71,7 +71,7 @@ export function TradeMap({
 }) {
   const third = measure?.alternative;
   const routeColor =
-    measure?.action === 'sanction' && measure.status === 'active' ? '#efa090' : '#bee49b';
+    measure?.action === 'sanction' && measure.status === 'active' ? '#efa090' : 'var(--blue)';
   const selected = [importer, partner, ...(third ? [third] : [])];
   const positions = selected.map(anchor);
   const occupied: { x: number; y: number }[] = [];
@@ -100,14 +100,14 @@ export function TradeMap({
         !occupied.some((p) => Math.abs(p.x - x - dx) < 58 && Math.abs(p.y - y - dy) < 32),
     ) ?? [0, 29];
     occupied.push({ x: x + dx, y: y + dy });
-    const color = i === 0 ? '#bee49b' : i === 1 ? routeColor : '#89d2c2';
+    const color = i === 0 ? 'var(--blue)' : i === 1 ? routeColor : 'var(--up)';
     return (
       <g key={code} transform={'translate(' + x + ' ' + y + ')'}>
         <path d={'M0 0L' + dx + ' ' + dy} stroke={color} strokeWidth="1.3" />
         <circle r="12" fill={color} opacity=".18" />
-        <circle r="5.5" stroke="#19231a" strokeWidth="2" fill={color} />
+        <circle r="5.5" stroke="var(--soft)" strokeWidth="2" fill={color} />
         <g transform={'translate(' + dx + ' ' + dy + ')'}>
-          <rect x="-27" y="-13" width="54" height="26" rx="5" fill="#162119" stroke={color} />
+          <rect x="-27" y="-13" width="54" height="26" rx="5" fill="var(--soft)" stroke={color} />
           <text textAnchor="middle" y="5.5" fontSize="16" fontWeight="600" fill={color}>
             {code}
           </text>
@@ -126,10 +126,10 @@ export function TradeMap({
     >
       <defs>
         <pattern id="land-pattern" width="5" height="5" patternUnits="userSpaceOnUse">
-          <circle cx="2.5" cy="2.5" r="1.65" fill="#5a7458" />
+          <circle cx="2.5" cy="2.5" r="1.65" fill="#63758a" />
         </pattern>
         <pattern id="grid-pattern" width="60" height="60" patternUnits="userSpaceOnUse">
-          <path d="M0 60V0H60" fill="none" stroke="#293829" />
+          <path d="M0 60V0H60" fill="none" stroke="var(--border)" />
         </pattern>
       </defs>
       <rect width="720" height="304" fill="url(#grid-pattern)" />
@@ -140,7 +140,7 @@ export function TradeMap({
           <g key={l.partner}>
             <path
               d={arc(importer, l.partner)}
-              stroke="#9ebc94"
+              stroke="var(--blue)"
               opacity=".48"
               strokeWidth="1.2"
               fill="none"
@@ -148,7 +148,7 @@ export function TradeMap({
             <circle
               {...{ cx: anchor(l.partner).x, cy: anchor(l.partner).y }}
               r="3"
-              fill="#91a98d"
+              fill="var(--secondary)"
             />
           </g>
         ))}
@@ -162,7 +162,7 @@ export function TradeMap({
       {third && (
         <path
           d={arc(importer, third)}
-          stroke="#89d2c2"
+          stroke="var(--up)"
           strokeWidth="2.5"
           strokeDasharray="6 4"
           fill="none"

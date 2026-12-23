@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Info, ShieldCheck } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { ProtectionControl } from './ProtectionControl';
 import {
   protectionError,
   protectionMark,
   limitReached,
+  entryPrice,
   tradingFeeRate,
   slippageRate,
   type Protection,
@@ -13,6 +14,7 @@ import {
   type OrderRequest,
 } from '@fx/contracts';
 import { money, price } from '../lib/format';
+const estimateUsd = (value: number) => (value > 0 && value < 0.005 ? '<$0.01' : '$' + money(value));
 const noProtection: Protection = { takeProfit: null, stopLoss: null, trailingStopPct: null };
 export function OrderTicket({
   snapshot,
@@ -55,12 +57,18 @@ export function OrderTicket({
   const notional = valid ? amount * base.usdValue * scale : 0,
     margin = notional / leverage,
     fee = notional * tradingFeeRate,
-    spreadCost = notional * (q.spreadBps / 10000 + slippageRate);
-  const sufficient = pending || margin + fee + spreadCost <= snapshot.account.freeMargin;
+    entry = entryPrice(q, side, validLimit ? limitPrice : undefined),
+    entryLoss = pending
+      ? (notional * q.spreadBps) / 10000
+      : (notional * Math.abs(entry - mark)) / q.mid,
+    roundTrip = entryLoss + notional * slippageRate + 2 * fee;
+  const sufficient = pending || margin + fee + entryLoss <= snapshot.account.freeMargin;
   return (
     <section className="panel order-panel">
       <div className="panel-title">
-        <h2>交易指令</h2>
+        <h2>
+          下单 <small>{pair}</small>
+        </h2>
         <div className="order-modes" role="group" aria-label="订单类型">
           {[false, true].map((isLimit) => (
             <button
@@ -78,19 +86,21 @@ export function OrderTicket({
           ))}
         </div>
       </div>
-      <div className="direction-tabs">
-        <button onClick={() => chooseSide('buy')} className={side === 'buy' ? 'buy active' : ''}>
-          <ArrowUpRight size={16} /> 做多 / 买入
-        </button>
-        <button onClick={() => chooseSide('sell')} className={side === 'sell' ? 'sell active' : ''}>
-          <ArrowDownLeft size={16} /> 做空 / 卖出
-        </button>
-      </div>
-      <div className="order-quote">
-        <span>{side === 'buy' ? '买入价 ASK' : '卖出价 BID'}</span>
-        <strong className={side === 'buy' ? 'positive' : 'negative'}>
-          {price(side === 'buy' ? q.ask : q.bid, pair)}
-        </strong>
+      <div className="direction-tabs" role="group" aria-label="交易方向">
+        {(['sell', 'buy'] as const).map((direction) => (
+          <button
+            key={direction}
+            onClick={() => chooseSide(direction)}
+            aria-pressed={side === direction}
+            className={direction}
+          >
+            <span>
+              {direction === 'buy' ? '做多 / 买入' : '做空 / 卖出'}{' '}
+              <small>{direction === 'buy' ? 'ASK' : 'BID'}</small>
+            </span>
+            <strong>{price(quotePrice(direction), pair)}</strong>
+          </button>
+        ))}
       </div>
       <form
         onSubmit={async (e) => {
@@ -118,7 +128,7 @@ export function OrderTicket({
             type="number"
             min="100"
             max="100000"
-            step="100"
+            step="1"
             value={units}
             onChange={(e) => setUnits(e.target.value)}
             required
@@ -133,6 +143,7 @@ export function OrderTicket({
             <button
               type="button"
               key={n}
+              aria-pressed={leverage === n}
               className={leverage === n ? 'selected' : ''}
               onClick={() => setLeverage(n)}
             >
@@ -193,15 +204,19 @@ export function OrderTicket({
         <dl className="order-summary">
           <div>
             <dt>名义敞口（约）</dt>
-            <dd>${money(notional)}</dd>
+            <dd>{estimateUsd(notional)}</dd>
           </div>
           <div>
             <dt>预计保证金</dt>
-            <dd>${money(margin)}</dd>
+            <dd>{estimateUsd(margin)}</dd>
           </div>
           <div>
             <dt>开仓手续费</dt>
-            <dd>${money(fee)}</dd>
+            <dd>{estimateUsd(fee)}</dd>
+          </div>
+          <div title="假设点差与汇率不变，含点差、双边手续费及适用滑点">
+            <dt>预计往返成本</dt>
+            <dd>{estimateUsd(roundTrip)}</dd>
           </div>
           <div>
             <dt>可用保证金</dt>
@@ -224,7 +239,6 @@ export function OrderTicket({
                     ? '提交限价买单'
                     : '提交限价卖单'
                   : `${side === 'buy' ? '买入做多' : '卖出做空'} ${pair.split('/')[0]}`}
-          <ArrowUpRight size={17} />
         </button>
         <p className="order-note">
           <Info size={12} />{' '}
@@ -245,9 +259,6 @@ export function OrderTicket({
           </p>
         </details>
       </form>
-      <div className="virtual-note">
-        <ShieldCheck size={14} /> 全部交易均使用虚拟资金
-      </div>
     </section>
   );
 }

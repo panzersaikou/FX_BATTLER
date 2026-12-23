@@ -63,16 +63,7 @@ export function LearningTour({
       document.removeEventListener('keydown', escape);
     };
   }, [active, step, setActive]);
-  if (!active)
-    return (
-      <div className="learning-invite">
-        <div>
-          <strong>第一次接触外汇？</strong>
-          <span>用 7 步认识这个页面，完成一次虚拟开仓与平仓。</span>
-        </div>
-        <button onClick={() => setActive(true)}>开始新手教程 →</button>
-      </div>
-    );
+  if (!active) return null;
   const q = s.quotes.find((q) => q.pair === pair)!;
   const [base, quote] = pair.split('/');
   const baseEconomy = s.economies.find((e) => e.currency === base)!;
@@ -112,7 +103,7 @@ export function LearningTour({
     <>
       <section ref={panel} className="panel learning-panel" aria-label="新手教程">
         <div className="context-heading">
-          <span className="eyebrow">LEARN BY DOING · {step + 1} / 7</span>
+          <span className="eyebrow">新手教程 · {step + 1} / 7</span>
           <button onClick={() => setActive(false)} aria-label="退出新手教程">
             退出 ×
           </button>
@@ -229,7 +220,7 @@ export function LearningTour({
               个游戏小时有一份经济观察，另有随机突发事件。展开事件能看到市场预期、公布结果和传导链；高于预期的增长与高于预期的通胀，影响路径并不相同。
             </p>
             <p>
-              「经济体」能查看内部状态、贸易联系和数据来源；「世界导演」可排程人工建议。你主动安排的情景会标注来源，不是不可预测的市场新闻。
+              「经济体」能查看内部状态、贸易联系和数据来源；「情景设置」可安排模拟事件。手动安排的情景会标明来源。
             </p>
             {quiz(
               '一个利好标题能保证汇率上涨吗？',
@@ -242,8 +233,8 @@ export function LearningTour({
         {step === 6 && (
           <>
             <p>
-              这里的两年档案保存现实日频参考汇率；交易终端的 K
-              线是本局合成行情。缺失币种不会用假曲线补齐。你可以选择货币对并下载日频 CSV。
+              这里保存两年的日频参考汇率。新局用其中 18 种货币的历史收益估计波动和相关性。交易终端的
+              K 线是本局合成行情。缺失币种不会用假曲线补齐。你可以选择货币对并下载日频 CSV。
             </p>
             <p>
               经济统计目前以 2023
