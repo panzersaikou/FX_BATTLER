@@ -239,15 +239,15 @@ export function DomesticDashboard({
                   aria-label={`${e.name}${trendLabels[trend]}趋势`}
                   viewBox="0 0 600 160"
                 >
-                  <line x1="20" y1="130" x2="580" y2="130" stroke="#364431" />
-                  <polyline points={points} fill="none" stroke="#bcdf96" strokeWidth="2" />
-                  <text x="20" y="151" fill="#8d9e86" fontSize="11">
+                  <line x1="20" y1="130" x2="580" y2="130" stroke="var(--outline)" />
+                  <polyline points={points} fill="none" stroke="var(--blue)" strokeWidth="2" />
+                  <text x="20" y="151" fill="var(--secondary)" fontSize="11">
                     D{day(d.history[0].minute)} {clock(d.history[0].minute)}
                   </text>
-                  <text x="580" y="151" textAnchor="end" fill="#8d9e86" fontSize="11">
+                  <text x="580" y="151" textAnchor="end" fill="var(--secondary)" fontSize="11">
                     D{day(d.lastUpdateMinute)} {clock(d.lastUpdateMinute)}
                   </text>
-                  <text x="20" y="18" fill="#bcdf96" fontSize="11">
+                  <text x="20" y="18" fill="var(--blue)" fontSize="11">
                     {lo.toFixed(3)} — {hi.toFixed(3)}
                   </text>
                 </svg>

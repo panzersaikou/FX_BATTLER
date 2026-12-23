@@ -10,6 +10,8 @@ import {
   economy,
   accountView,
   enforceMargin,
+  settlePositions,
+  setProtection,
   applyEvent,
   demoRates,
 } from './index';
@@ -128,5 +130,99 @@ describe('account and execution', () => {
     expect(a.positions).toHaveLength(0);
     expect(a.fills[0].action).toBe('liquidation');
     expect(a.balance).toBeLessThan(a.initialBalance);
+  });
+});
+
+describe('position protection', () => {
+  it.each([
+    ['buy', 'stopLoss', 0.98],
+    ['buy', 'takeProfit', 1.02],
+    ['sell', 'stopLoss', 1.02],
+    ['sell', 'takeProfit', 0.98],
+  ] as const)('settles %s %s at the crossed quote including costs', (side, kind, move) => {
+    const w = createWorld(12),
+      a = createAccount();
+    const initial = quote(w, 'EUR/USD').mid;
+    const p = openPosition(
+      w,
+      a,
+      order({
+        side,
+        stopLoss: initial * (side === 'buy' ? 0.99 : 1.01),
+        takeProfit: initial * (side === 'buy' ? 1.01 : 0.99),
+      }),
+    );
+    settlePositions(w, a);
+    expect(a.positions).toHaveLength(1);
+    economy(w, 'EUR').usdValue *= move;
+    const q = quote(w, p.pair);
+    const mark = side === 'buy' ? q.bid : q.ask;
+    settlePositions(w, a);
+    settlePositions(w, a);
+    expect(a.fills).toHaveLength(2);
+    expect(a.positions).toHaveLength(0);
+    const fill = a.fills[0];
+    expect(fill.trigger).toEqual({ kind, level: p[kind], mark });
+    expect(fill.price).toBe(mark + (side === 'buy' ? -1 : 1) * q.mid * 0.000005);
+    expect(fill.fee).toBeCloseTo(q.mid * p.units * 0.00002, 10);
+    expect(a.balance).toBeCloseTo(a.initialBalance + fill.pnl - fill.fee - p.entryFee, 8);
+    expect(accountView(w, a).usedMargin).toBe(0);
+    expect(() => closePosition(w, a, p.id)).toThrow('已平仓');
+  });
+  it('uses exact bid/ask touches, leaves other positions alone and ignores the mid', () => {
+    const w = createWorld(),
+      a = createAccount();
+    const eur = economy(w, 'EUR'),
+      start = eur.usdValue;
+    eur.usdValue *= 1.01;
+    const q = quote(w, 'EUR/USD');
+    eur.usdValue = start;
+    const keep = openPosition(w, a, order({ takeProfit: q.mid }));
+    openPosition(w, a, order({ takeProfit: q.bid }));
+    openPosition(w, a, order({ side: 'sell', stopLoss: q.ask }));
+    eur.usdValue *= 1.01;
+    settlePositions(w, a);
+    expect(a.positions).toEqual([keep]);
+    expect(a.fills.slice(0, 2).map((f) => f.trigger?.mark)).toEqual([q.ask, q.bid]);
+  });
+  it('rejects crossed or invalid levels atomically and allows raising stops into profit', () => {
+    const w = createWorld(),
+      a = createAccount();
+    const q = quote(w, 'EUR/USD');
+    for (const input of [
+      order({ stopLoss: q.bid }),
+      order({ takeProfit: q.bid }),
+      order({ side: 'sell', stopLoss: q.ask }),
+      order({ side: 'sell', takeProfit: q.ask }),
+      order({ stopLoss: 0 }),
+      order({ takeProfit: Infinity }),
+    ])
+      expect(() => openPosition(w, a, input)).toThrow();
+    expect(a).toEqual(createAccount());
+    const p = openPosition(w, a, order({ stopLoss: q.bid * 0.99 }));
+    const before = structuredClone(a);
+    expect(() => setProtection(w, a, p.id, { stopLoss: null, takeProfit: q.bid })).toThrow('止盈');
+    expect(a).toEqual(before);
+    economy(w, 'EUR').usdValue *= 1.02;
+    setProtection(w, a, p.id, { stopLoss: q.bid * 1.01, takeProfit: null });
+    expect(p.stopLoss).toBeGreaterThan(p.entry);
+    setProtection(w, a, p.id, { stopLoss: null, takeProfit: null });
+    economy(w, 'EUR').usdValue *= 0.95;
+    settlePositions(w, a);
+    expect(a.positions).toHaveLength(1);
+  });
+  it('prioritizes liquidation over a simultaneous stop', () => {
+    const w = createWorld(),
+      a = createAccount();
+    openPosition(
+      w,
+      a,
+      order({ units: 100000, leverage: 20, stopLoss: quote(w, 'EUR/USD').bid * 0.99 }),
+    );
+    economy(w, 'EUR').usdValue *= 0.9;
+    settlePositions(w, a);
+    expect(a.fills[0].action).toBe('liquidation');
+    expect(a.fills[0].trigger).toBeUndefined();
+    expect(a.fills).toHaveLength(2);
   });
 });

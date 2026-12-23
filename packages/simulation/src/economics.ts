@@ -4,11 +4,15 @@ import type {
   EconomyMacro,
   EventProposal,
   MacroWorld,
+  InternationalState,
+  FinancialState,
   TradeLink,
   Transmission,
 } from '@fx/contracts';
 import { currencies } from '@fx/contracts';
 import { catalog, observations, buildTradeLinks } from './catalog';
+import { advanceFinance } from './crisis';
+import { advanceAffairs } from './affairs';
 import { advanceDomestic } from './domestic';
 
 export const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
@@ -53,6 +57,9 @@ export interface EconomicWorld {
   minute: number;
   economies: Economy[];
   macro: MacroWorld;
+  affairs: InternationalState;
+  financial: FinancialState;
+  diplomacyRandom: { uniform(): number };
   tradeLinks: TradeLink[];
   sequence: number;
 }
@@ -91,19 +98,36 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
   const globalRisk = world.macro.riskAversion,
     energyChange = world.macro.energyIndex / 100 - 1;
   const decisions: EventProposal[] = [];
+  advanceAffairs(world.affairs, world.minute, previous, world.tradeLinks, () =>
+    world.diplomacyRandom.uniform(),
+  );
+  advanceFinance(
+    world.financial,
+    world.minute,
+    previous,
+    world.tradeLinks,
+    world.affairs.relations,
+  );
   const next = previous.map((e) => {
+    const crisis = world.financial.effects[e.currency];
+    const policy = world.affairs.policies.find((p) => p.currency === e.currency)!;
+    const effect = world.affairs.effects[e.currency];
     const m = e.macro,
       links = world.tradeLinks.filter((link) => link.importer === e.currency);
     const foreignDemand = links.reduce((v, l) => {
       const p = byCode.get(l.partner)!;
       return v + l.weight * (p.growth - p.macro.potentialGrowth);
-    }, 0);
+    }, effect?.demand ?? 0);
     const fxBasket = links.reduce((v, l) => {
       const p = byCode.get(l.partner)!;
       return v + (l.weight * (p.usdValue / e.usdValue)) / (p.initialUsdValue / e.initialUsdValue);
     }, 0);
     const importTarget = clamp(
-      100 * fxBasket * (1 + energyChange * m.energyImportExposure) * (1 + m.supplyPressure * 0.002),
+      100 *
+        fxBasket *
+        (1 + energyChange * m.energyImportExposure) *
+        (1 + m.supplyPressure * 0.002) *
+        (1 + (effect?.costPct ?? 0) / 100),
       40,
       250,
     );
@@ -124,6 +148,7 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
     );
     const inflationTarget = clamp(
       m.inflationTarget +
+        policy.inflation +
         0.35 * importedPressure +
         0.05 * m.supplyPressure +
         0.12 * m.demandImpulse -
@@ -133,6 +158,8 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
     );
     const growthTarget = clamp(
       m.potentialGrowth +
+        policy.growth +
+        (crisis?.growth ?? 0) +
         0.18 * (e.domestic.consumptionGrowth - m.potentialGrowth) +
         0.12 * (e.domestic.investmentGrowth - m.potentialGrowth) -
         0.015 * Math.max(0, e.domestic.bankStress - 20) +
@@ -161,9 +188,16 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
       -1,
       100,
     );
-    const expectedRate = lag(e.expectedRate, desiredRate, 48);
+    // A long-run policy target is not a surprise at every tick. The next
+    // meeting can only move 50 bp. Bound legacy expectations on the first update.
+    const expectedMove = 0.5 * Math.tanh((desiredRate - e.policyRate) / 2);
+    const expectedRate = clamp(
+      e.policyRate + lag(clamp(e.expectedRate - e.policyRate, -0.5, 0.5), expectedMove, 48),
+      -1,
+      100,
+    );
     const stress = lag(
-      e.stress,
+      clamp(e.stress + (crisis?.stress ?? 0), 0.05, 0.9),
       clamp(
         0.08 +
           0.22 * globalRisk +
@@ -187,11 +221,16 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
       240,
     );
     const riskPremium = lag(
-      m.riskPremium,
-      e.structure.baseRiskPremium +
-        1.3 * (1 - confidence) +
-        1.1 * stress +
-        0.6 * globalRisk * Math.max(0, e.riskLoading),
+      clamp(m.riskPremium + (crisis?.premium ?? 0) * 0.18, 0, 20),
+      Math.max(
+        0,
+        e.structure.baseRiskPremium +
+          (effect?.risk ?? 0) +
+          (crisis?.premium ?? 0) +
+          1.3 * (1 - confidence) +
+          1.1 * stress +
+          0.6 * globalRisk * Math.max(0, e.riskLoading),
+      ),
       24,
     );
     const relativeReturn = expectedRate - inflationExpectation - riskPremium - globalRealYield;
@@ -214,7 +253,13 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
       confidence,
       stress,
       expectedRate,
-      domestic: advanceDomestic(e, world.minute, globalRisk),
+      domestic: advanceDomestic(
+        e,
+        world.minute,
+        globalRisk,
+        policy.fiscal + (effect?.fiscal ?? 0) + (crisis?.fiscal ?? 0),
+        crisis,
+      ),
       macro: {
         ...m,
         importCostIndex,
@@ -232,15 +277,16 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
     if (world.minute >= m.nextPolicyMinute) {
       const change = clamp(Math.round((desiredRate - e.policyRate) * 4) / 4, -0.5, 0.5);
       result.policyRate = clamp(e.policyRate + change, -1, 100);
+      result.expectedRate = result.policyRate;
       result.macro.nextPolicyMinute += 42 * 1440;
       decisions.push({
         economy: e.currency,
         kind: 'policy',
         topic: 'policy',
-        expected: Number(e.expectedRate.toFixed(2)),
+        expected: Number(clamp(e.expectedRate, e.policyRate - 0.5, e.policyRate + 0.5).toFixed(2)),
         actual: result.policyRate,
         title: `${e.name}央行${change > 0 ? '加息' : change < 0 ? '降息' : '维持利率'}${change ? ` ${Math.abs(change * 100).toFixed(0)} 个基点` : ''}`,
-        description: `通胀预期 ${inflationExpectation.toFixed(2)}%，增长 ${growth.toFixed(2)}%。本次政策利率为 ${result.policyRate.toFixed(2)}%，此前市场预期 ${e.expectedRate.toFixed(2)}%。紧缩对需求和就业的影响将逐步传导。`,
+        description: `通胀预期 ${inflationExpectation.toFixed(2)}%，增长 ${growth.toFixed(2)}%。本次政策利率为 ${result.policyRate.toFixed(2)}%，此前市场预期 ${clamp(e.expectedRate, e.policyRate - 0.5, e.policyRate + 0.5).toFixed(2)}%。紧缩对需求和就业的影响将逐步传导。`,
       });
     }
     return result;
@@ -256,7 +302,7 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
         old.macro.importCostIndex,
         updated.macro.importCostIndex,
         '指数',
-        '贸易加权汇率、能源和供应链共同影响进口成本。',
+        '贸易措施、加权汇率、能源和供应链共同影响进口成本。',
         0.01,
       ],
       [
@@ -272,7 +318,7 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
         old.growth,
         updated.growth,
         '%',
-        '贸易伙伴需求、实际利率与供应压力影响增长。',
+        '财政政策、贸易伙伴需求、实际利率与供应压力影响增长。',
         0.001,
       ],
       [

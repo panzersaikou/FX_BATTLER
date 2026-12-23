@@ -128,3 +128,26 @@ it('serves the archive independently and validates suggestion APIs before mutati
   });
   expect(cancelled.json<Snapshot>().suggestions[0].status).toBe('cancelled');
 });
+
+it('settles stops on the event quote even without a subsequent tick', async () => {
+  const s = new Session(undefined, undefined, { seed: 22 });
+  const bid = s.snapshot('EUR/USD').quotes.find((q) => q.pair === 'EUR/USD')!.bid;
+  s.order({
+    requestId: crypto.randomUUID(),
+    pair: 'EUR/USD',
+    side: 'buy',
+    units: 1000,
+    leverage: 1,
+    stopLoss: bid * 0.9999,
+  });
+  s.suggest(idea());
+  await s.direct('surprise', s.suggestions[0]);
+  expect(s.suggestions[0].status).toBe('applied');
+  expect(s.account.fills[0]).toMatchObject({
+    minute: s.world.events[0].minute,
+    action: 'close',
+    trigger: { kind: 'stopLoss', level: bid * 0.9999 },
+  });
+  expect(s.account.fills[0].price).toBeLessThan(bid * 0.9999);
+  expect(s.account.positions).toHaveLength(0);
+});

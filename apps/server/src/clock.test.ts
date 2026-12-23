@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Session } from './session';
-import { advanceMarket, createWorld, mid } from '@fx/simulation';
+import { advanceMarket, createWorld, mid, quote } from '@fx/simulation';
 
 function timed(seed = 98) {
   let ms = 0;
@@ -106,4 +106,58 @@ it('a five-minute candle forms over 300 market seconds instead of one refresh', 
   advanceMarket(world, undefined, 1);
   expect(world.candles['EUR/USD']).toHaveLength(count + 2);
   expect(world.candles['EUR/USD'].at(-1)!.minute).toBe(10);
+});
+
+it('catches intrabar exits identically at 300x, on manual advance and on single ticks', async () => {
+  const fast = timed(),
+    stepped = timed(),
+    single = timed();
+  const { bid } = quote(fast.session.world, 'EUR/USD');
+  const order = {
+    requestId: crypto.randomUUID(),
+    pair: 'EUR/USD',
+    side: 'buy',
+    units: 1000,
+    leverage: 1,
+    stopLoss: bid - 1e-8,
+    takeProfit: bid + 1e-8,
+  } as const;
+  for (const { session } of [fast, stepped, single]) session.order(order);
+  await fast.session.control({ running: true, speed: 300 });
+  fast.elapse(12000);
+  await fast.session.syncClock();
+  await stepped.session.control({ step: 60 });
+  await single.session.advanceSeconds(1);
+  expect(single.session.account.fills[0].trigger).toBeDefined();
+  expect(fast.session.account).toEqual(single.session.account);
+  expect(stepped.session.account).toEqual(single.session.account);
+  fast.session.order(order);
+  expect(fast.session.account.positions).toHaveLength(0);
+});
+
+it('processes limit orders on the event tick before any subsequent market move', async () => {
+  const { session: s } = timed();
+  const { ask } = quote(s.world, 'EUR/USD');
+  s.order({
+    pair: 'EUR/USD',
+    side: 'buy',
+    requestId: crypto.randomUUID(),
+    units: 1000,
+    leverage: 1,
+    limitPrice: ask * 0.9999,
+  });
+  expect(s.account.positions).toHaveLength(0);
+  s.suggest({
+    requestId: crypto.randomUUID(),
+    economy: 'EUR',
+    topic: 'supply',
+    direction: 'up',
+    strength: 'small',
+    delayMinutes: 60,
+    note: '模拟港口拥堵造成部分原材料交付延迟',
+  });
+  await s.direct('surprise', s.suggestions[0]);
+  expect(s.account.limitOrders[0].status).toBe('filled');
+  expect(s.account.fills[0].price).toBeLessThanOrEqual(ask * 0.9999);
+  expect(s.account.fills[0].minute).toBe(s.world.events[0].minute);
 });
