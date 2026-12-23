@@ -129,6 +129,14 @@ export function protectionMark(q: Quote, side: 'buy' | 'sell', limit?: number) {
   return mark * (limit / (side === 'buy' ? q.ask : q.bid));
 }
 
+// Price an order at this quote, including the price improvement/cap of a
+// marketable limit. Callers must check limitReached before executing.
+export function entryPrice(q: Quote, side: 'buy' | 'sell', limit?: number) {
+  const buy = side === 'buy';
+  const value = buy ? q.ask + q.mid * slippageRate : q.bid - q.mid * slippageRate;
+  return limit === undefined ? value : (buy ? Math.min : Math.max)(value, limit);
+}
+
 export const orderSchema = protectionSchema
   .partial()
   .extend({
@@ -620,6 +628,21 @@ export interface Quote {
   changePct: number;
   spreadBps: number;
 }
+export function priceQuote(base: Economy, counter: Economy, volatility: number): Quote {
+  const price = base.usdValue / counter.usdValue;
+  const spreadBps =
+    (base.spreadBps + counter.spreadBps) *
+    (1 + Math.max(base.stress, counter.stress) * 3) *
+    volatility;
+  return {
+    pair: (base.currency + '/' + counter.currency) as Pair,
+    mid: price,
+    bid: price * (1 - spreadBps / 20000),
+    ask: price * (1 + spreadBps / 20000),
+    spreadBps,
+    changePct: (price / (base.initialUsdValue / counter.initialUsdValue) - 1) * 100,
+  };
+}
 export interface LimitOrder extends OrderRequest {
   limitPrice: number;
   createdAt: number;
@@ -711,6 +734,7 @@ export interface AgentProvider {
   ): Promise<AgentDecision>;
 }
 export interface Snapshot {
+  volatilityModel?: string;
   sessionId: string;
   revision: number;
   minute: number;
@@ -731,6 +755,17 @@ export interface Snapshot {
   financial: FinancialState;
   account: AccountView;
   agent: AgentStatus;
+}
+// On a poll all inputs are already present except the common spread multiplier.
+// Keep the full snapshot for older consumers and the mutation endpoints.
+export type CompactSnapshot = Omit<Snapshot, 'quotes'> & { quoteVolatility: number };
+export function expandSnapshot({ quoteVolatility, ...state }: CompactSnapshot): Snapshot {
+  const quotes: Quote[] = [];
+  for (const base of state.economies)
+    for (const counter of state.economies)
+      if (base.currency !== counter.currency)
+        quotes.push(priceQuote(base, counter, quoteVolatility));
+  return { ...state, quotes };
 }
 export type BaselineMode = 'historical' | 'demo' | 'reference';
 export const sessionCreateSchema = z

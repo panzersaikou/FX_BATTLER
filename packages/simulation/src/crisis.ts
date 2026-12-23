@@ -397,10 +397,17 @@ export function advanceFinance(
   s.readings = s.readings.map((r) =>
     reading(byCode.get(r.currency)!, minute, r, s.effects[r.currency]?.spillover),
   );
+  // A chronically high level is one episode, not a fresh shock every 48h.
+  // Re-arm only after cooldown and a genuine return below the warning band.
+  for (const r of s.readings) {
+    const until = s.cooldowns[r.currency];
+    if (until !== undefined && minute >= until && r.scores[r.highest] < crisisThreshold - 10)
+      delete s.cooldowns[r.currency];
+  }
   const eligible = s.readings.filter(
     (r) =>
       r.alerts >= 2 &&
-      (s.cooldowns[r.currency] ?? 0) <= minute &&
+      s.cooldowns[r.currency] === undefined &&
       !live.some((c) => c.currency === r.currency),
   );
   eligible.sort(

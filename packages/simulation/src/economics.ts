@@ -188,7 +188,14 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
       -1,
       100,
     );
-    const expectedRate = lag(e.expectedRate, desiredRate, 48);
+    // A long-run policy target is not a surprise at every tick. The next
+    // meeting can only move 50 bp. Bound legacy expectations on the first update.
+    const expectedMove = 0.5 * Math.tanh((desiredRate - e.policyRate) / 2);
+    const expectedRate = clamp(
+      e.policyRate + lag(clamp(e.expectedRate - e.policyRate, -0.5, 0.5), expectedMove, 48),
+      -1,
+      100,
+    );
     const stress = lag(
       clamp(e.stress + (crisis?.stress ?? 0), 0.05, 0.9),
       clamp(
@@ -270,15 +277,16 @@ export function advanceEconomy(world: EconomicWorld): EventProposal[] {
     if (world.minute >= m.nextPolicyMinute) {
       const change = clamp(Math.round((desiredRate - e.policyRate) * 4) / 4, -0.5, 0.5);
       result.policyRate = clamp(e.policyRate + change, -1, 100);
+      result.expectedRate = result.policyRate;
       result.macro.nextPolicyMinute += 42 * 1440;
       decisions.push({
         economy: e.currency,
         kind: 'policy',
         topic: 'policy',
-        expected: Number(e.expectedRate.toFixed(2)),
+        expected: Number(clamp(e.expectedRate, e.policyRate - 0.5, e.policyRate + 0.5).toFixed(2)),
         actual: result.policyRate,
         title: `${e.name}央行${change > 0 ? '加息' : change < 0 ? '降息' : '维持利率'}${change ? ` ${Math.abs(change * 100).toFixed(0)} 个基点` : ''}`,
-        description: `通胀预期 ${inflationExpectation.toFixed(2)}%，增长 ${growth.toFixed(2)}%。本次政策利率为 ${result.policyRate.toFixed(2)}%，此前市场预期 ${e.expectedRate.toFixed(2)}%。紧缩对需求和就业的影响将逐步传导。`,
+        description: `通胀预期 ${inflationExpectation.toFixed(2)}%，增长 ${growth.toFixed(2)}%。本次政策利率为 ${result.policyRate.toFixed(2)}%，此前市场预期 ${clamp(e.expectedRate, e.policyRate - 0.5, e.policyRate + 0.5).toFixed(2)}%。紧缩对需求和就业的影响将逐步传导。`,
       });
     }
     return result;

@@ -154,3 +154,35 @@ it('checks price and size before mutation and accounts for partial JPY P&L in US
   closePosition(w, a, p.id, undefined, 300);
   expect(a.fills[0].pnl).toBeCloseTo((p.entry - a.fills[0].price) * 300 * jpy.usdValue, 10);
 });
+
+it('keeps failed orders atomic and all trading ids separate from economic events', () => {
+  const { w, a, order } = setup();
+  const before = structuredClone(a),
+    seq = w.sequence;
+  expect(() => openPosition(w, a, order({ units: 100000, leverage: 1 }))).toThrow('保证金');
+  expect(a).toEqual(before);
+  expect(w.sequence).toBe(seq);
+  const p = openPosition(w, a, order());
+  closePosition(w, a, p.id);
+  const next = openPosition(w, a, order());
+  expect(next.id).not.toBe(p.id);
+  expect(w.sequence).toBe(seq);
+  expect(new Set(a.fills.map((f) => f.id)).size).toBe(3);
+});
+
+it('keeps the newest 40 resolutions when a long resting limit fills late', () => {
+  const { w, a, q, order, base } = setup();
+  const waiting = order({ limitPrice: q().mid * 0.9 });
+  submitOrder(w, a, waiting);
+  for (let i = 0; i < 45; i++) {
+    const o = order({ limitPrice: q().mid * 0.8 });
+    submitOrder(w, a, o);
+    cancelLimit(w, a, o.requestId);
+    w.minute++;
+  }
+  expect(a.limitOrders.length).toBe(41);
+  base.usdValue *= 0.85;
+  settlePositions(w, a);
+  expect(a.limitOrders).toHaveLength(40);
+  expect(a.limitOrders.find((o) => o.requestId === waiting.requestId)?.status).toBe('filled');
+});

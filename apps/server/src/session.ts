@@ -1,6 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   type Snapshot,
+  type CompactSnapshot,
+  expandSnapshot,
   type TradeCommand,
   crisisCommandSchema,
   type CrisisCommand,
@@ -27,7 +29,6 @@ import {
   createWorld,
   createAccount,
   advanceMarket,
-  quote,
   accountView,
   applyEvent,
   submitOrder,
@@ -560,10 +561,14 @@ export class Session {
     this.revision++;
   }
   snapshot(pair: Pair): Snapshot {
+    return expandSnapshot(this.compactSnapshot(pair));
+  }
+  compactSnapshot(pair: Pair): CompactSnapshot {
     if (!this.world.pairs.includes(pair)) throw new Error('本局不支持该货币对');
     return {
       sessionId: this.id,
       revision: this.revision,
+      volatilityModel: this.world.volatilityModel,
       minute: this.world.minute,
       running: this.running,
       speed: this.speed,
@@ -588,7 +593,7 @@ export class Session {
             : '模拟行情 · 2023 历史基准 + 开局扰动',
       },
       baselineDataset,
-      quotes: this.world.pairs.map((p) => quote(this.world, p)),
+      quoteVolatility: this.world.volatility,
       chartPair: pair,
       candles: this.world.candles[pair],
       economies: this.world.economies,

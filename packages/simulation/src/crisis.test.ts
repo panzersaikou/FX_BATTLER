@@ -253,3 +253,21 @@ it('keeps histories, scores, crisis count and balances bounded under repeated sh
     ).toBe(true);
   }
 });
+
+it('does not turn a continuing vulnerability into repeated crashes after each cooldown', () => {
+  const w = small(),
+    e = economy(w, 'EUR');
+  for (let i = 0; i < 88; i++) {
+    e.domestic.bankStress = 97;
+    hours(w, 1);
+  }
+  const count = () => w.financial.episodes.filter((x) => x.currency === 'EUR').length;
+  expect(count()).toBe(1);
+  expect(w.financial.cooldowns.EUR).toBeLessThan(w.minute);
+  e.domestic.bankStress = 12;
+  hours(w, 1);
+  expect(w.financial.cooldowns.EUR).toBeUndefined();
+  e.domestic.bankStress = 97;
+  hours(w, 2);
+  expect(count()).toBe(2);
+});

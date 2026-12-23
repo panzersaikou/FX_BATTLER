@@ -1,5 +1,6 @@
 import { afterEach, it, expect } from 'vitest';
 import { createApp } from './app';
+import { expandSnapshot, type CompactSnapshot } from '@fx/contracts';
 import type { Snapshot } from '@fx/contracts';
 import { Session } from './session';
 const apps: ReturnType<typeof createApp>[] = [];
@@ -20,6 +21,9 @@ it('creates independent sessions and exposes no RNG or seed', async () => {
   const view = (await app.inject(`/api/sessions/${id}`)).json();
   expect(view.account.balance).toBe(10000);
   expect(view.quotes).toHaveLength(870);
+  const compact = (await app.inject('/api/sessions/' + id + '?compact=1')).json<CompactSnapshot>();
+  expect(compact).not.toHaveProperty('quotes');
+  expect(expandSnapshot(compact)).toEqual(view);
   expect(view.random).toBeUndefined();
   expect(view.source.kind).toBe('historical');
 });
@@ -132,4 +136,27 @@ it('validates protection on open and replaces both levels only on a valid reques
   expect(updated.revision).toBe(opened.revision + 1);
   await post(`/positions/${p.id}/close`, {});
   expect((await post(path, { stopLoss: null, takeProfit: null })).statusCode).toBe(400);
+});
+
+it('skips unchanged snapshots only for a matching pair and revision, and negotiates gzip', async () => {
+  const { gunzipSync } = await import('node:zlib');
+  const { app, id } = await setup();
+  const url = '/api/sessions/' + id + '?since=EUR%2FUSD%400';
+  const paused = await app.inject(url);
+  expect(paused.statusCode).toBe(204);
+  expect(paused.payload).toBe('');
+  const switched = await app.inject({
+    url: url + '&pair=USD%2FJPY',
+    headers: { 'accept-encoding': 'gzip;q=0' },
+  });
+  expect(switched.json().chartPair).toBe('USD/JPY');
+  await app.inject({
+    method: 'POST',
+    url: '/api/sessions/' + id + '/control',
+    payload: { speed: 60 },
+  });
+  const changed = await app.inject({ url, headers: { 'accept-encoding': 'gzip, deflate' } });
+  expect(changed.headers['content-encoding']).toBe('gzip');
+  expect(JSON.parse(gunzipSync(changed.rawPayload).toString()).speed).toBe(60);
+  expect(changed.rawPayload.byteLength).toBeLessThan(switched.rawPayload.byteLength / 2);
 });

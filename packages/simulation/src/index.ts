@@ -5,6 +5,7 @@ import {
   type Pair,
   type Candle,
   type Quote,
+  priceQuote,
   type Account,
   type AccountView,
   type OrderRequest,
@@ -18,6 +19,7 @@ import {
   trailingPrice,
   protectionMark,
   limitReached,
+  entryPrice,
   tradingFeeRate,
   slippageRate,
   type MacroWorld,
@@ -26,6 +28,8 @@ import {
   type TradeLink,
   proposalSchema,
 } from '@fx/contracts';
+import { modelId, sampleShocks, historicalVolatility } from './calibration';
+export { modelId, historicalVolatility, trainingEnd, trainSize } from './calibration';
 import { initialFinance } from './crisis';
 export { crisisCommand } from './crisis';
 import { initialAffairs } from './affairs';
@@ -59,6 +63,7 @@ export const allPairs: Pair[] = currencies.flatMap((a) =>
   currencies.filter((b) => b !== a).map((b) => `${a}/${b}` as Pair),
 );
 export interface World {
+  volatilityModel?: typeof modelId;
   minute: number;
   macro: MacroWorld;
   affairs: InternationalState;
@@ -153,6 +158,7 @@ export function createWorld(
     options.jitter ?? false,
     new Random(seed ^ 0x496b33),
   );
+  for (const e of economies) e.dailyVol = historicalVolatility(e.currency, 'USD') ?? e.dailyVol;
   const opening = Object.fromEntries(economies.map((e) => [e.currency, e.usdValue]));
   const pairs = roster.flatMap((a) =>
     roster.filter((b) => a !== b).map((b) => `${a}/${b}` as Pair),
@@ -161,6 +167,7 @@ export function createWorld(
   const pairLegs = linkPairs(pairs, economies, candles);
   const world: World = {
     minute: -360,
+    volatilityModel: modelId,
     macro: initialGlobal(),
     affairs: newAffairs(economies, 0, seed),
     financial: initialFinance(economies, 0),
@@ -200,21 +207,7 @@ export function mid(world: World, pair: Pair) {
 }
 export function quote(world: World, pair: Pair): Quote {
   const [a, b] = pair.split('/') as [Currency, Currency];
-  const base = economy(world, a),
-    counter = economy(world, b);
-  const price = mid(world, pair);
-  const spreadBps =
-    (base.spreadBps + counter.spreadBps) *
-    (1 + Math.max(base.stress, counter.stress) * 3) *
-    world.volatility;
-  return {
-    pair,
-    mid: price,
-    bid: price * (1 - spreadBps / 20000),
-    ask: price * (1 + spreadBps / 20000),
-    spreadBps,
-    changePct: (price / (base.initialUsdValue / counter.initialUsdValue) - 1) * 100,
-  };
+  return priceQuote(economy(world, a), economy(world, b), world.volatility);
 }
 /** Keep candle duration independent of clock speed. The final candle may still be forming. */
 export function advanceMarket(
@@ -248,21 +241,25 @@ export function advanceMarket(
           0.025 * Math.sqrt(minuteFraction) * world.random.normal(),
       ),
     );
-    const dollar = world.random.normal(),
-      risk = world.random.normal(),
-      europe = world.random.normal();
+    const draws = world.volatilityModel === modelId ? sampleShocks(world.random) : undefined;
+    const dollar = draws?.dollar ?? world.random.normal(),
+      risk = draws?.risk ?? world.random.normal(),
+      europe = draws?.europe ?? world.random.normal();
     const us = economy(world, 'USD');
     const euro = world.economies.find((e) => e.currency === 'EUR'),
       krone = world.economies.find((e) => e.currency === 'DKK');
     const pegRatio = euro && krone ? krone.usdValue / euro.usdValue : 0;
     for (const e of world.economies) {
       if (e.currency === 'USD' || (e.currency === 'DKK' && euro)) continue;
-      // Shared factors correlate currencies; these coefficients still require empirical calibration.
-      const factor =
-        -0.4 * dollar +
-        0.3 * e.riskLoading * risk +
-        (e.region === '欧洲' ? 0.25 * europe : 0) +
-        0.75 * world.random.normal();
+      // Observed volatility includes managed exchange-rate behaviour already.
+      const dailyShock =
+        draws?.shock[e.currency] ??
+        e.dailyVol *
+          (-0.4 * dollar +
+            0.3 * e.riskLoading * risk +
+            (e.region === '欧洲' ? 0.25 * europe : 0) +
+            0.75 * world.random.normal()) *
+          (e.structure.regime === 'managed' ? 0.7 : 1);
       const policySurprise = e.expectedRate - e.policyRate - (us.expectedRate - us.policyRate);
       const drift =
         0.0008 * policySurprise -
@@ -270,12 +267,7 @@ export function advanceMarket(
         0.0007 * (e.macro.capitalFlowIndex - us.macro.capitalFlowIndex) +
         0.00003 * (e.macro.tradeBalanceIndex - us.macro.tradeBalanceIndex) +
         0.00015 * (e.macro.growthExpectation - us.macro.growthExpectation);
-      const shock =
-        e.dailyVol *
-        world.volatility *
-        Math.sqrt(dt) *
-        factor *
-        (e.structure.regime === 'managed' ? 0.7 : 1);
+      const shock = dailyShock * world.volatility * Math.sqrt(dt);
       e.usdValue *= Math.exp(drift * dt + shock);
     }
     if (euro && krone) {
@@ -464,7 +456,7 @@ function toUsd(world: World, pair: Pair, value: number) {
 function positionPnl(world: World, p: Position, price: number) {
   return toUsd(world, p.pair, (price - p.entry) * p.units * (p.side === 'buy' ? 1 : -1));
 }
-export function accountView(world: World, account: Account): AccountView {
+function valuePositions(world: World, account: Account) {
   const positions = account.positions.map((p) => {
     const q = quote(world, p.pair),
       mark = p.side === 'buy' ? q.bid : q.ask;
@@ -481,6 +473,12 @@ export function accountView(world: World, account: Account): AccountView {
     equity,
     freeMargin: equity - usedMargin,
     marginLevel: usedMargin ? (equity / usedMargin) * 100 : null,
+  };
+}
+// Full history is needed by the UI only, not by every tick's margin checks.
+export function accountView(world: World, account: Account): AccountView {
+  return {
+    ...valuePositions(world, account),
     feesPaid: account.fills.reduce((n, f) => n + f.fee, 0),
   };
 }
@@ -508,19 +506,21 @@ export function setProtection(world: World, account: Account, id: string, levels
   }
 }
 
+// The latest fill has the highest trading id, including in v0.6–0.8
+// saves. Never advance macro/event ids as a consequence of trading.
+function nextFillNumber(account: Account) {
+  return account.fills.length ? Number(account.fills[0].id.slice(5)) + 1 : 1;
+}
+
 export function openPosition(world: World, account: Account, order: OrderRequest): Position {
   if (account.positions.length >= 20) throw new SimulationError('当前最多同时持有 20 笔仓位');
   const q = quote(world, order.pair),
     usdNotional = order.units * economy(world, order.pair.split('/')[0] as Currency).usdValue;
   const margin = usdNotional / order.leverage,
     fee = usdNotional * tradingFeeRate;
-  const slippage = q.mid * slippageRate;
-  let entry = order.side === 'buy' ? q.ask + slippage : q.bid - slippage;
-  if (order.limitPrice !== undefined) {
-    if (!limitReached(q, order.side, order.limitPrice)) throw new SimulationError('限价尚未到达');
-    entry =
-      order.side === 'buy' ? Math.min(entry, order.limitPrice) : Math.max(entry, order.limitPrice);
-  }
+  if (order.limitPrice !== undefined && !limitReached(q, order.side, order.limitPrice))
+    throw new SimulationError('限价尚未到达');
+  const entry = entryPrice(q, order.side, order.limitPrice);
   const levels = {
     stopLoss: order.stopLoss ?? null,
     takeProfit: order.takeProfit ?? null,
@@ -532,7 +532,7 @@ export function openPosition(world: World, account: Account, order: OrderRequest
     trailingStopPrice: levels.trailingStopPct
       ? trailingPrice(order.side, protectionMark(q, order.side), levels.trailingStopPct)
       : null,
-    id: `pos-${++world.sequence}`,
+    id: `pos-${nextFillNumber(account)}`,
     pair: order.pair,
     side: order.side,
     units: order.units,
@@ -543,12 +543,12 @@ export function openPosition(world: World, account: Account, order: OrderRequest
     entryFee: fee,
   };
   const initialLoss = positionPnl(world, p, order.side === 'buy' ? q.bid : q.ask);
-  if (margin + fee - initialLoss > accountView(world, account).freeMargin)
+  if (margin + fee - initialLoss > valuePositions(world, account).freeMargin)
     throw new SimulationError('可用保证金不足，请减少数量或调整杠杆');
   account.balance -= fee;
   account.positions.push(p);
   account.fills.unshift({
-    id: `fill-${++world.sequence}`,
+    id: `fill-${nextFillNumber(account)}`,
     positionId: p.id,
     pair: p.pair,
     action: 'open',
@@ -587,7 +587,7 @@ export function closePosition(
     p.units = remainingUnits;
   } else account.positions = account.positions.filter((x) => x.id !== id);
   account.fills.unshift({
-    id: `fill-${++world.sequence}`,
+    id: `fill-${nextFillNumber(account)}`,
     positionId: p.id,
     pair: p.pair,
     action: reason === 'liquidation' ? 'liquidation' : 'close',
@@ -602,11 +602,11 @@ export function closePosition(
   });
 }
 export function enforceMargin(world: World, account: Account) {
-  let view = accountView(world, account);
+  let view = valuePositions(world, account);
   while (view.marginLevel !== null && view.marginLevel < 50 && view.positions.length) {
     const worst = [...view.positions].sort((a, b) => a.pnl - b.pnl)[0];
     closePosition(world, account, worst.id, 'liquidation');
-    view = accountView(world, account);
+    view = valuePositions(world, account);
   }
   return view;
 }
@@ -633,11 +633,19 @@ export function submitOrder(world: World, account: Account, order: OrderRequest)
     positionId: position?.id,
     resolvedAt: position ? world.minute : undefined,
   });
-  let history = 0;
-  account.limitOrders = account.limitOrders.filter(
-    (o) => o.status === 'pending' || ++history <= 40,
-  );
+  trimLimits(account);
   return position;
+}
+
+function trimLimits(account: Account) {
+  if (account.limitOrders.length <= 40) return;
+  // A resting order may resolve much later than more recent submissions.
+  const settled = account.limitOrders
+    .filter((o) => o.status !== 'pending')
+    .sort((a, b) => b.resolvedAt! - a.resolvedAt!);
+  if (settled.length <= 40) return;
+  const keep = new Set(settled.slice(0, 40));
+  account.limitOrders = account.limitOrders.filter((o) => o.status === 'pending' || keep.has(o));
 }
 
 export function cancelLimit(world: World, account: Account, id: string) {
@@ -645,9 +653,11 @@ export function cancelLimit(world: World, account: Account, id: string) {
   if (!order || order.status !== 'pending') throw new SimulationError('挂单已处理或不存在');
   order.status = 'cancelled';
   order.resolvedAt = world.minute;
+  trimLimits(account);
 }
 
 function matchLimits(world: World, account: Account) {
+  let matched = false;
   // Oldest submitted order gets first use of available margin.
   for (let i = account.limitOrders.length - 1; i >= 0; i--) {
     const order = account.limitOrders[i];
@@ -665,7 +675,9 @@ function matchLimits(world: World, account: Account) {
       order.reason = error.message;
     }
     order.resolvedAt = world.minute;
+    matched = true;
   }
+  if (matched) trimLimits(account);
 }
 
 // A margin breach takes precedence. All surviving positions see the same quote

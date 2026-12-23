@@ -1,4 +1,6 @@
 import { SaveStore } from './saves';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
@@ -25,6 +27,8 @@ import { SimulationError, fxHistory } from '@fx/simulation';
 import { Session } from './session.ts';
 import { DemoBaselineProvider } from './baseline.ts';
 import { BaselineError } from './twelve-data.ts';
+
+const compress = promisify(gzip);
 
 export function createApp(
   options: {
@@ -192,13 +196,30 @@ export function createApp(
       creating--;
     }
   });
-  app.get('/api/sessions/:id', async (req) => {
+  app.get('/api/sessions/:id', async (req, reply) => {
     const s = get(req.params),
       selectedPair = sessionPair(s, req.query);
-    return s.exclusive(async () => {
+    const { since, compact } = z
+      .object({ since: z.string().max(48).optional(), compact: z.enum(['1', '0']).optional() })
+      .parse(req.query);
+    reply.header('Cache-Control', 'private, no-store').header('Vary', 'Accept-Encoding');
+    // Serialize under the session lock. Compression must not hold up an order.
+    const payload = await s.exclusive(async () => {
       await s.syncClock();
-      return s.snapshot(selectedPair);
+      if (since === selectedPair + '@' + s.revision) return null;
+      return JSON.stringify(
+        compact === '1' ? s.compactSnapshot(selectedPair) : s.snapshot(selectedPair),
+      );
     });
+    if (payload === null) return reply.code(204).send();
+    reply.type('application/json; charset=utf-8');
+    const acceptsGzip = req.headers['accept-encoding']?.split(',').some((item) => {
+      const [name, weight] = item.trim().toLowerCase().split(';');
+      return name === 'gzip' && (!weight || Number(weight.trim().replace(/^q=/, '')) > 0);
+    });
+    if (acceptsGzip)
+      return reply.header('Content-Encoding', 'gzip').send(await compress(payload, { level: 1 }));
+    return reply.send(payload);
   });
   app.delete('/api/sessions/:id', async (req, reply) => {
     const s = get(req.params);

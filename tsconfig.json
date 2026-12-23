@@ -16,6 +16,7 @@
     "noUnusedParameters": true
   },
   "include": [
+    "scripts/**/*.ts",
     "apps/**/*.ts",
     "apps/**/*.tsx",
     "packages/**/*.ts",
