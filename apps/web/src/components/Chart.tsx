@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Candle, Pair, Quote } from '@fx/contracts';
+import type { Candle, Pair, Quote, Position } from '@fx/contracts';
 import { clock, price, signed } from '../lib/format';
 import { CandlestickChart, Crosshair, Maximize2, ChartLine, RotateCcw } from 'lucide-react';
 
 export function MarketChart({
   candles,
+  position,
   quote: q,
   pair,
   loading,
 }: {
+  position?: Position;
   candles: Candle[];
   quote: Quote;
   pair: Pair;
@@ -275,6 +277,34 @@ export function MarketChart({
                 </text>
               );
             })}
+            {position && position.entry >= low && position.entry <= high && hover === null && (
+              <g
+                className="entry-mark"
+                aria-label={'最近一笔持仓开仓价 ' + price(position.entry, pair)}
+              >
+                <line
+                  x1={left}
+                  x2={width - right}
+                  y1={y(position.entry)}
+                  y2={y(position.entry)}
+                  stroke="var(--story)"
+                  opacity=".75"
+                  strokeDasharray="6 5"
+                />
+                <g transform={`translate(${left},${y(position.entry)})`}>
+                  <rect
+                    y={-9}
+                    width={price(position.entry, pair).length * 7 + 53}
+                    height="18"
+                    rx={3}
+                    fill="#382e23"
+                  />
+                  <text x="6" y="4" fontSize="11" fill="var(--story)">
+                    {position.side === 'buy' ? '多仓' : '空仓'} · {price(position.entry, pair)}
+                  </text>
+                </g>
+              </g>
+            )}
             {crosshair && hover !== null && bars[hover] && (
               <g className="chart-crosshair">
                 <line

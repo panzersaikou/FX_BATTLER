@@ -44,7 +44,7 @@ test('reference provenance, failed reset preserves the game, and explicit demo s
   const app = createApp({ timer: false, baseline: provider });
   try {
     await routeApi(page, app);
-    await page.goto('/');
+    await page.goto('/#sandbox');
     await page.getByRole('button', { name: '新的一局', exact: true }).click();
     await page.getByRole('combobox', { name: '开局汇率来源' }).selectOption('reference');
     await page.getByRole('button', { name: '开启新的一局', exact: true }).click();
@@ -93,7 +93,7 @@ test('offline default uses no API; failed reference selection preserves historic
   const app = createApp({ timer: false, baseline: provider });
   try {
     await routeApi(page, app);
-    await page.goto('/');
+    await page.goto('/#sandbox');
     await expect(page.getByText('模拟行情 · 2023 历史基准 + 开局扰动')).toBeVisible();
     expect(calls).toBe(0);
     const oldId = await page.evaluate(() => sessionStorage.getItem('fx-session'));

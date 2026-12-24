@@ -1,3 +1,5 @@
+import { startingUnits } from '../lib/story';
+import { newId } from '../lib/id';
 import { useState } from 'react';
 import { Info } from 'lucide-react';
 import { ProtectionControl } from './ProtectionControl';
@@ -18,17 +20,21 @@ const estimateUsd = (value: number) => (value > 0 && value < 0.005 ? '<$0.01' : 
 const noProtection: Protection = { takeProfit: null, stopLoss: null, trailingStopPct: null };
 export function OrderTicket({
   snapshot,
+  guided,
   pair,
   busy,
   onOrder,
 }: {
   snapshot: Snapshot;
+  guided: boolean;
   pair: Pair;
   busy: boolean;
   onOrder: (order: OrderRequest) => Promise<boolean>;
 }) {
   const [side, setSide] = useState<'buy' | 'sell'>('buy'),
-    [units, setUnits] = useState('1000'),
+    [units, setUnits] = useState(
+      snapshot.story ? String(startingUnits[snapshot.story.role]) : '1000',
+    ),
     [leverage, setLeverage] = useState<1 | 5 | 10 | 20>(1);
   const [levels, setLevels] = useState(noProtection);
   const [limitMode, setLimitMode] = useState(false);
@@ -107,7 +113,7 @@ export function OrderTicket({
           e.preventDefault();
           if (valid && validLimit && sufficient && !busy && !issue) {
             const ok = await onOrder({
-              requestId: crypto.randomUUID(),
+              requestId: newId(),
               pair,
               side,
               units: amount,
@@ -228,18 +234,28 @@ export function OrderTicket({
           disabled={busy || !valid || !sufficient || !validLimit || !!issue}
           type="submit"
         >
-          {!valid
-            ? '输入 100–100,000 单位'
-            : !sufficient
-              ? '可用保证金不足'
-              : busy
-                ? '处理中…'
-                : limitMode
-                  ? side === 'buy'
-                    ? '提交限价买单'
-                    : '提交限价卖单'
-                  : `${side === 'buy' ? '买入做多' : '卖出做空'} ${pair.split('/')[0]}`}
+          {snapshot.story?.status === 'finished'
+            ? '已收盘'
+            : snapshot.story?.status === 'choice'
+              ? '请先答复来电'
+              : !valid
+                ? '输入 100–100,000 单位'
+                : !sufficient
+                  ? '可用保证金不足'
+                  : busy
+                    ? '处理中…'
+                    : limitMode
+                      ? side === 'buy'
+                        ? '提交限价买单'
+                        : '提交限价卖单'
+                      : `${side === 'buy' ? '买入做多' : '卖出做空'} ${pair.split('/')[0]}`}
         </button>
+        {guided && valid && !limitMode && (
+          <div className="direction-coach" aria-live="polite">
+            {side === 'buy' ? '报价上涨' : '报价下跌'} 0.5% 时，这笔{side === 'buy' ? '多' : '空'}
+            单约赚 {estimateUsd(notional * 0.005)}，反向约亏同额。按当前汇率估算，未扣成本。
+          </div>
+        )}
         <p className="order-note">
           <Info size={12} />{' '}
           {limitMode

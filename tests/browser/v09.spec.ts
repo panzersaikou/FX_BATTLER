@@ -5,7 +5,7 @@ test('a market round trip with an odd size exactly matches the estimate and expo
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto('/');
+  await page.goto('/#sandbox');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.getByLabel('交易数量').fill('1137');
   const cost = await page
@@ -40,7 +40,7 @@ test('a phone can reach held positions directly and adjust risk without scrollin
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto('/#sandbox');
   await page.getByRole('button', { name: '买入做多 EUR' }).click();
   await page.getByRole('link', { name: /持仓与挂单/ }).click();
   for (const name of ['设置止盈止损', '部分平仓', '平仓']) {
@@ -57,7 +57,7 @@ test('narrow phones show both exit costs and net result and indicate costs below
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto('/');
+  await page.goto('/#sandbox');
   await page.getByRole('button', { name: '买入做多 EUR' }).click();
   await page.getByRole('button', { name: '平仓', exact: true }).click();
   await page.getByRole('button', { name: '交易复盘', exact: true }).click();

@@ -1,3 +1,4 @@
+import { newId } from '../lib/id';
 import { useState, useRef } from 'react';
 import {
   ArrowRight,
@@ -24,8 +25,9 @@ import {
   type TradePlan,
 } from '@fx/contracts';
 import { clock, day, price, signed } from '../lib/format';
-import { TradeMap } from './TradeMap';
+import { lazy, Suspense } from 'react';
 import './world.css';
+const TradeMap = lazy(async () => ({ default: (await import('./TradeMap')).TradeMap }));
 
 type Act = (path: string, body: unknown, message?: string) => Promise<boolean>;
 type Route = Pick<TradePlan, 'importer' | 'partner'>;
@@ -157,7 +159,7 @@ function Scenario({
       className="trade-form"
       onSubmit={async (e) => {
         e.preventDefault();
-        const requestId = crypto.randomUUID();
+        const requestId = newId();
         if (await act('trade', { type: 'schedule', requestId, ...route, action, intensity }))
           afterSchedule(requestId);
       }}
@@ -301,7 +303,9 @@ export function WorldPanel({
             </label>
           </div>
           <div className="route-map">
-            <TradeMap importer={importer} partner={partner} links={links} measure={selected} />
+            <Suspense fallback={<p className="muted">正在载入地图…</p>}>
+              <TradeMap importer={importer} partner={partner} links={links} measure={selected} />
+            </Suspense>
           </div>
           <div className="route-metrics">
             <div>

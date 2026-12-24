@@ -76,7 +76,7 @@ test('real agent HTTP adapter and queue drive UI using fixture model responses, 
   page.on('pageerror', (e) => errors.push(e.message));
   try {
     await routeApi(page, app);
-    await page.goto('/');
+    await page.goto('/#sandbox');
     const panel = page.getByRole('region', { name: 'Agent 模式', exact: true });
     await panel.getByRole('button', { name: '外部 Agent', exact: true }).click();
     await expect(panel.getByRole('button', { name: '外部 Agent', exact: true })).toHaveAttribute(
@@ -126,7 +126,7 @@ test('real agent HTTP adapter and queue drive UI using fixture model responses, 
 test('without a key the director explains configuration and remains playable locally', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/#sandbox');
   const panel = page.getByRole('region', { name: 'Agent 模式', exact: true });
   await expect(panel.getByRole('button', { name: '外部 Agent', exact: true })).toBeDisabled();
   await expect(panel).toContainText('尚未配置 Agent 密钥');

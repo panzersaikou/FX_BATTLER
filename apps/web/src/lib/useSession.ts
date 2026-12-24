@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { expandSnapshot, type CompactSnapshot } from '@fx/contracts';
-import type { BaselineMode, BaselineStatus, Pair, Snapshot, SaveInfo } from '@fx/contracts';
+import { expandSnapshot, storySettings, type CompactSnapshot } from '@fx/contracts';
+import type {
+  BaselineMode,
+  BaselineStatus,
+  Pair,
+  Snapshot,
+  SaveInfo,
+  StoryConfig,
+} from '@fx/contracts';
 
 function sessionKey(next?: string | null) {
   try {
@@ -38,10 +45,13 @@ async function request<T>(
   return data as T;
 }
 export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
+  const [home, setHome] = useState(
+    () => location.hash !== '#sandbox' && (import.meta.env.MODE === 'offline' || !sessionKey()),
+  );
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [baselineStatus, setBaselineStatus] = useState<BaselineStatus | null>(null),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
+    [busy, setBusy] = useState(true),
     [notice, setNotice] = useState('');
   const sessionId = useRef<string | null>(null),
     latest = useRef<Snapshot | null>(null),
@@ -58,6 +68,13 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
       return;
     const old = latest.current;
     if (old?.sessionId === data.sessionId && old.revision > data.revision) return;
+    if (old?.sessionId !== data.sessionId || old.chartPair !== data.chartPair) {
+      try {
+        sessionStorage.setItem('fx-chart', data.sessionId + '@' + data.chartPair);
+      } catch {
+        /* storage unavailable */
+      }
+    }
     latest.current = data;
     setSnapshot(data);
   }, []);
@@ -67,7 +84,11 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
     try {
       const status = await request<BaselineStatus>('/api/baseline');
       if (mounted.current) setBaselineStatus(status);
-      const saved = sessionKey();
+      const saved = import.meta.env.MODE === 'offline' ? null : sessionKey();
+      if (!saved && location.hash !== '#sandbox') {
+        setHome(true);
+        return;
+      }
       let data: Snapshot;
       if (saved) {
         try {
@@ -77,23 +98,40 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
         } catch (error) {
           if (!(error instanceof RequestError) || error.status !== 404) throw error;
           sessionKey(null);
+          if (location.hash !== '#sandbox') {
+            setHome(true);
+            return;
+          }
           data = await request<Snapshot>('/api/sessions', {});
         }
       } else data = await request<Snapshot>('/api/sessions', {});
       if (!mounted.current) return;
+      let selected = data.story ? storySettings[data.story.setting].pair : data.chartPair;
+      if (saved && saved === data.sessionId) {
+        try {
+          const stored = sessionStorage.getItem('fx-chart');
+          selected =
+            data.quotes.find((q) => stored === data.sessionId + '@' + q.pair)?.pair ?? selected;
+        } catch {
+          /* keep the initial pair */
+        }
+      }
+      if (data.chartPair !== selected)
+        data = await request<Snapshot>(
+          `/api/sessions/${data.sessionId}?pair=${encodeURIComponent(selected)}`,
+        );
+      if (!mounted.current) return;
       sessionId.current = data.sessionId;
       sessionKey(data.sessionId);
-      if (data.chartPair !== activePair.current)
-        data = await request<Snapshot>(
-          `/api/sessions/${data.sessionId}?pair=${encodeURIComponent(activePair.current)}`,
-        );
+      activePair.current = selected;
+      onPairChange?.(selected);
       apply(data);
     } catch (e) {
       if (mounted.current) setError(e instanceof Error ? e.message : '连接失败，请重试');
     } finally {
       if (mounted.current) setBusy(false);
     }
-  }, [apply]);
+  }, [apply, onPairChange]);
   useEffect(() => {
     mounted.current = true;
     void initialize();
@@ -222,7 +260,7 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
       setBusy(false);
     }
   };
-  const reset = async (baseline?: BaselineMode, saveKey?: string) => {
+  const reset = async (baseline?: BaselineMode, saveKey?: string, story?: StoryConfig) => {
     if (mutation.current) return false;
     mutation.current = true;
     setBusy(true);
@@ -230,10 +268,10 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
     try {
       const newSession = saveKey
           ? await request<Snapshot>('/api/saves/load', { key: saveKey })
-          : await request<Snapshot>('/api/sessions', { baseline }),
+          : await request<Snapshot>('/api/sessions', { baseline, story }),
         oldId = sessionId.current;
       const selected =
-        saveKey || !newSession.quotes.some((q) => q.pair === activePair.current)
+        story || saveKey || !newSession.quotes.some((q) => q.pair === activePair.current)
           ? newSession.chartPair
           : activePair.current;
       const data =
@@ -247,8 +285,13 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
       activePair.current = selected;
       onPairChange?.(selected);
       apply(data);
+      setHome(false);
       setNotice(
-        saveKey ? '存档已载入，市场已暂停，当前使用本地导演' : '新一局已创建，初始虚拟资金 $10,000',
+        saveKey
+          ? '存档已载入，市场已暂停'
+          : story || !oldId
+            ? ''
+            : '新一局已创建，初始虚拟资金 $10,000',
       );
       if (oldId) await request(`/api/sessions/${oldId}`, undefined, 'DELETE').catch(() => {});
       return true;
@@ -261,6 +304,8 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
     }
   };
   return {
+    home,
+    setHome,
     snapshot,
     baselineStatus,
     error,

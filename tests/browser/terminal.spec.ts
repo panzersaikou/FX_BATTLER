@@ -4,7 +4,7 @@ test('desktop: trade, close, advance reports, explore and reset', async ({ page 
   await page.setViewportSize({ width: 1440, height: 1100 });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('/');
+  await page.goto('/#sandbox');
   await expect(page.getByRole('combobox', { name: '模拟速度' })).toHaveValue('1');
   await expect(page.locator('.session-name strong')).toHaveText('09:00:00');
   await expect(page.getByRole('button', { name: '买入做多 EUR' })).toBeEnabled();
@@ -49,7 +49,7 @@ test('desktop: trade, close, advance reports, explore and reset', async ({ page 
 
 test('mobile: responsive layout and running clock', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto('/#sandbox');
   await expect(page.getByRole('button', { name: '开始模拟', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '开始模拟', exact: true }).click();
   await expect(page.getByRole('combobox', { name: '模拟速度' })).toHaveValue('1');

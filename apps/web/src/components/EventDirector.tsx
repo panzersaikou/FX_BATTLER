@@ -1,3 +1,4 @@
+import { newId } from '../lib/id';
 import { useState } from 'react';
 import { eventTopicLabels, type EventSuggestionInput, type Snapshot } from '@fx/contracts';
 import { clock, day } from '../lib/format';
@@ -39,7 +40,7 @@ export function EventDirector({
             void act(
               'suggestions',
               {
-                requestId: crypto.randomUUID(),
+                requestId: newId(),
                 economy,
                 topic,
                 direction,

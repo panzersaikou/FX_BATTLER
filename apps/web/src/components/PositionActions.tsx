@@ -1,3 +1,4 @@
+import { newId } from '../lib/id';
 import { useRef, useState } from 'react';
 import type { AccountView, ValuedPosition } from '@fx/contracts';
 import { money, price, day, clock } from '../lib/format';
@@ -55,7 +56,7 @@ export function PartialClose({
             if (!valid || busy) return;
             const ok = await act(
               'positions/' + p.id + '/close',
-              { units, requestId: crypto.randomUUID() },
+              { units, requestId: newId() },
               '已平仓 ' + units + ' 单位，剩余仓位继续生效',
             );
             if (ok) modal.current?.close();

@@ -1,6 +1,6 @@
 {
   "name": "fx-battler",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -15,6 +15,7 @@
     "build": "npm run typecheck && npm run build -w @fx/web",
     "calibrate": "tsx scripts/calibrate.ts",
     "benchmark": "tsx scripts/benchmark.ts",
+    "playtest": "tsx scripts/playtest.ts --reporter",
     "validate:paths": "tsx scripts/validate-paths.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

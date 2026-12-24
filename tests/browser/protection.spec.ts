@@ -4,7 +4,7 @@ test('open, edit and trigger protection without leaking the draft to other trade
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto('/');
+  await page.goto('/#sandbox');
   const ticket = page.locator('.order-panel');
   const edit = ticket.getByRole('button', { name: /止盈止损/ });
   const dialog = page.getByRole('dialog');

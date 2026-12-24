@@ -1,3 +1,4 @@
+import { harborShift } from './story';
 import { crisisResponse } from './v08';
 import { internationalTrade } from './v07';
 import { advancedTrade } from './v06';
@@ -20,7 +21,7 @@ test('standalone HTML works with networking disabled and no server', async ({ pa
       ? route.fulfill({ status: 200, contentType: 'text/html', body: html })
       : route.abort(),
   );
-  await page.goto(documentUrl);
+  await page.goto(documentUrl + '#sandbox');
   await expect(page.getByText('离线交互预览', { exact: true })).toBeVisible();
   await expect(
     page
@@ -100,7 +101,7 @@ test('offline saves survive a reload and preserve advanced trades', async ({ pag
     unexpected.push(route.request().url());
     return route.abort();
   });
-  await page.goto(url);
+  await page.goto(url + '#sandbox');
   await advancedTrade(page, true);
   expect(unexpected).toEqual([]);
 });
@@ -117,7 +118,7 @@ test('v0.7 diplomacy uses only the standalone document', async ({ page, context 
     unexpected.push(route.request().url());
     return route.abort();
   });
-  await page.goto(url);
+  await page.goto(url + '#sandbox');
   await internationalTrade(page, true);
   expect(unexpected).toEqual([]);
 });
@@ -134,7 +135,29 @@ test('v0.8 financial crisis uses only the standalone document', async ({ page, c
     unexpected.push(route.request().url());
     return route.abort();
   });
-  await page.goto(url);
+  await page.goto(url + '#sandbox');
   await crisisResponse(page, true);
+  expect(unexpected).toEqual([]);
+});
+
+test('v1.0 entire story plays offline and the unanswered call survives an offline reload', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120000);
+  await context.setOffline(true);
+  const url = 'http://127.0.0.1:4179/fx-battler-preview.html';
+  const html = await readFile('artifacts/fx-battler-preview.html', 'utf8');
+  const unexpected: string[] = [];
+  page.on('pageerror', (err) => unexpected.push(err.message));
+  await page.route('**/*', (route) => {
+    if (route.request().url() === url)
+      return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+    unexpected.push(route.request().url());
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(url);
+  await harborShift(page, true);
   expect(unexpected).toEqual([]);
 });

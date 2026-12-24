@@ -4,6 +4,6 @@ test('v0.8 schedules a currency crisis, intervenes and arranges international re
   page,
 }) => {
   test.setTimeout(90000);
-  await page.goto('/');
+  await page.goto('/#sandbox');
   await crisisResponse(page);
 });

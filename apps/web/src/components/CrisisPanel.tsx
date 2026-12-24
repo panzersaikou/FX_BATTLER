@@ -1,3 +1,4 @@
+import { newId } from '../lib/id';
 import { useState, useRef } from 'react';
 import {
   Activity,
@@ -229,7 +230,7 @@ function Scenario({
         className="primary-button"
         disabled={busy || full}
         onClick={async () => {
-          const requestId = crypto.randomUUID();
+          const requestId = newId();
           if (await act('crisis', { type: 'schedule', requestId, currency, kind }))
             onSchedule(requestId);
         }}
@@ -265,7 +266,7 @@ function Response({
     d.governmentDebtGDP + loanDebt <= 350 &&
     d.reserveBuffer + loanReserves <= 140;
   const respond = (action: 'central' | 'aid') =>
-    void act('crisis', { type: 'respond', requestId: crypto.randomUUID(), action, id: c.id });
+    void act('crisis', { type: 'respond', requestId: newId(), action, id: c.id });
   return (
     <div className="crisis-controls">
       <div className="panel-title">
@@ -280,9 +281,7 @@ function Response({
           <button
             className="text-button"
             disabled={busy}
-            onClick={() =>
-              void act('crisis', { type: 'cancel', id: c.id, requestId: crypto.randomUUID() })
-            }
+            onClick={() => void act('crisis', { type: 'cancel', id: c.id, requestId: newId() })}
           >
             撤回危机排期
           </button>

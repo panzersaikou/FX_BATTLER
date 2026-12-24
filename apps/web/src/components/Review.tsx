@@ -88,15 +88,17 @@ export function Review({ journal }: { journal: Journal }) {
                         : Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒'}
                     </td>
                     <td>
-                      {fill.action === 'liquidation'
-                        ? '保证金强平'
-                        : fill.trigger
-                          ? { stopLoss: '止损', takeProfit: '止盈', trailingStop: '追踪止损' }[
-                              fill.trigger.kind
-                            ]
-                          : fill.remainingUnits
-                            ? '部分平仓'
-                            : '手动平仓'}
+                      {fill.storyClose
+                        ? '收盘结算'
+                        : fill.action === 'liquidation'
+                          ? '保证金强平'
+                          : fill.trigger
+                            ? { stopLoss: '止损', takeProfit: '止盈', trailingStop: '追踪止损' }[
+                                fill.trigger.kind
+                              ]
+                            : fill.remainingUnits
+                              ? '部分平仓'
+                              : '手动平仓'}
                     </td>
                     <td data-label="费用">{(openingFee + fill.fee).toFixed(4)}</td>
                     <td data-label="净盈亏" className={net >= 0 ? 'positive' : 'negative'}>

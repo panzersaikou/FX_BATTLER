@@ -17,7 +17,11 @@ import {
   SkipForward,
   X,
 } from 'lucide-react';
-import type { BaselineMode, Pair } from '@fx/contracts';
+import { Launch } from './components/Launch';
+import { StoryReplay } from './components/StoryReplay';
+import { StoryPlay, StoryLog } from './components/StoryPlay';
+import { guided } from './lib/story';
+import type { BaselineMode, Pair, StoryConfig } from '@fx/contracts';
 import { simulationSpeeds, type SimulationSpeed } from '@fx/contracts';
 import { Review } from './components/Review';
 import { tradeJournal } from './lib/journal';
@@ -66,6 +70,7 @@ type View = (typeof navItems)[number]['id'];
 
 export default function App() {
   const [view, setView] = useState<View>('terminal'),
+    [coach, setCoach] = useState(() => guided()),
     [pair, setPair] = useState<Pair>('EUR/USD'),
     [search, setSearch] = useState(''),
     [tab, setTab] = useState<'positions' | 'fills' | 'limits'>('positions'),
@@ -112,6 +117,8 @@ export default function App() {
   }, [modal]);
   const {
     snapshot: s,
+    home,
+    setHome,
     baselineStatus,
     error,
     busy,
@@ -141,8 +148,79 @@ export default function App() {
           return q ? [q] : [];
         })
     : [];
+  const story = s?.story;
+  const locked = busy || !!(story && story.status !== 'playing');
+  const toggleCoach = (value: boolean) => {
+    guided(value);
+    setCoach(value);
+  };
+  const start = async (
+    config?: StoryConfig,
+    key?: string,
+    baseline: BaselineMode = 'historical',
+  ) => {
+    const ok = await reset(baseline, key, config);
+    if (ok) {
+      setTab('positions');
+      setView('terminal');
+      setSearch('');
+      setEventFilter('all');
+      setTutorial(false);
+      setModal(null);
+      window.scrollTo(0, 0);
+    }
+    return ok;
+  };
+  const saves = (
+    <GameSaves
+      busy={busy}
+      readOnly={!s}
+      save={save}
+      error={error}
+      load={(key) => start(undefined, key)}
+    />
+  );
+  const menu = async () => {
+    if (s?.running && !(await act('control', { running: false }))) return;
+    setTutorial(false);
+    setModal(null);
+    clearError();
+    setHome(true);
+    window.scrollTo(0, 0);
+  };
+  const spotlight = (selector: string) => {
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(selector);
+        if (!el) return;
+        el.scrollIntoView({
+          block: 'center',
+          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        });
+        el.classList.add('guide-point');
+        window.setTimeout(() => el.classList.remove('guide-point'), 2500);
+      }),
+    );
+  };
+  if (home)
+    return (
+      <Launch
+        busy={busy}
+        error={error}
+        previous={story}
+        active={!!s && !story?.result}
+        saves={saves}
+        play={start}
+        resume={() => {
+          clearError();
+          setHome(false);
+        }}
+        coach={coach}
+        toggle={toggleCoach}
+      />
+    );
   return (
-    <div className="app-shell">
+    <div className={story ? 'app-shell playing-story' : 'app-shell'}>
       <div className="workspace">
         <header className="topbar">
           <button
@@ -159,32 +237,34 @@ export default function App() {
             </span>
           </button>
           <nav className="side-navigation" aria-label="主导航">
-            {navItems.map((n) => (
-              <button
-                key={n.id}
-                className={view === n.id ? 'active' : ''}
-                aria-current={view === n.id ? 'page' : undefined}
-                aria-label={n.label}
-                onClick={() => {
-                  setView(n.id);
-                }}
-              >
-                <span>{n.label}</span>
-                <small>
-                  {
+            {navItems
+              .filter((n) => !story || (n.id !== 'world' && n.id !== 'crisis'))
+              .map((n) => (
+                <button
+                  key={n.id}
+                  className={view === n.id ? 'active' : ''}
+                  aria-current={view === n.id ? 'page' : undefined}
+                  aria-label={n.label}
+                  onClick={() => {
+                    setView(n.id);
+                  }}
+                >
+                  <span>{n.label}</span>
+                  <small>
                     {
-                      terminal: '交易',
-                      economies: '经济体',
-                      world: '国际',
-                      crisis: '危机',
-                      events: '事件',
-                      history: '历史',
-                      review: '复盘',
-                    }[n.id]
-                  }
-                </small>
-              </button>
-            ))}
+                      {
+                        terminal: '交易',
+                        economies: '经济体',
+                        world: '国际',
+                        crisis: '危机',
+                        events: '事件',
+                        history: '历史',
+                        review: '复盘',
+                      }[n.id]
+                    }
+                  </small>
+                </button>
+              ))}
           </nav>
           <div className="topbar-right">
             <button
@@ -196,29 +276,20 @@ export default function App() {
               <CircleHelp size={17} />
             </button>
             <div className="game-actions">
-              <GameSaves
-                busy={busy || !s}
-                save={save}
-                error={error}
-                load={async (key) => {
-                  const ok = await reset(undefined, key);
-                  if (ok) {
-                    setTab('positions');
-                    setView('terminal');
-                    setSearch('');
-                  }
-                  return ok;
-                }}
-              />
+              {saves}
               <button
                 className="new-session"
                 onClick={() => {
+                  if (story) {
+                    void menu();
+                    return;
+                  }
                   setNewBaseline(baselineStatus?.defaultMode ?? 'historical');
                   setModal('reset');
                 }}
                 disabled={!s || busy}
               >
-                <Plus size={16} /> 新的一局
+                <Plus size={16} /> {story ? '换剧本' : '新的一局'}
               </button>
             </div>
           </div>
@@ -274,7 +345,7 @@ export default function App() {
                   <button
                     title="推进 1 个游戏小时并暂停"
                     aria-label="推进一小时"
-                    disabled={busy}
+                    disabled={locked}
                     onClick={() => void act('control', { step: 60 })}
                   >
                     <SkipForward size={16} />
@@ -284,7 +355,7 @@ export default function App() {
                     className="speed-select"
                     aria-label="模拟速度"
                     title={`现实 1 秒 = 模拟 ${s.speed} 秒；K 线周期不会改变时间速度`}
-                    disabled={busy}
+                    disabled={locked}
                     value={s.speed}
                     onChange={(event) =>
                       void act('control', { speed: Number(event.target.value) as SimulationSpeed })
@@ -298,7 +369,7 @@ export default function App() {
                   </select>
                   <button
                     className="play-button"
-                    disabled={busy}
+                    disabled={locked}
                     onClick={() => void act('control', { running: !s.running })}
                   >
                     {s.running ? <Pause size={14} /> : <Play size={14} />}
@@ -306,6 +377,35 @@ export default function App() {
                   </button>
                 </div>
               </div>
+              {story && (
+                <StoryPlay
+                  key={'story-' + s.sessionId}
+                  s={s}
+                  story={story}
+                  terminal={view === 'terminal' && !tutorial}
+                  busy={busy}
+                  error={error}
+                  act={act}
+                  home={() => void menu()}
+                  again={(config) => void start(config)}
+                  coach={coach}
+                  toggle={toggleCoach}
+                  jump={(task) => {
+                    if (task === 'time') {
+                      void act('control', { step: 60 });
+                      return;
+                    }
+                    if (task === 'events' || task === 'review') {
+                      setEventFilter('all');
+                      setView(task);
+                      return;
+                    }
+                    setView('terminal');
+                    if (task === 'positions') setTab('positions');
+                    spotlight(task === 'order' ? '.order-panel' : '.positions-panel');
+                  }}
+                />
+              )}
               <LearningTour
                 snapshot={s}
                 pair={pair}
@@ -429,16 +529,18 @@ export default function App() {
                       </div>
                     </section>
                     <MarketChart
+                      position={s.account.positions.find((p) => p.pair === pair)}
                       candles={s.candles}
                       quote={q}
                       pair={pair}
                       loading={s.chartPair !== pair}
                     />
                     <OrderTicket
+                      guided={!!(story && coach && !tutorial && story.status === 'playing')}
                       key={s.sessionId + pair}
                       snapshot={s}
                       pair={pair}
-                      busy={busy || s.chartPair !== pair}
+                      busy={locked || s.chartPair !== pair}
                       onOrder={async (order) => {
                         const ok = await act(
                           'orders',
@@ -447,7 +549,16 @@ export default function App() {
                             ? order.pair + ' 限价单已提交，请查看限价挂单'
                             : `${order.pair} ${order.side === 'buy' ? '做多' : '做空'}订单已成交`,
                         );
-                        if (ok) setTab(order.limitPrice ? 'limits' : 'positions');
+                        if (ok) {
+                          setTab(order.limitPrice ? 'limits' : 'positions');
+                          if (
+                            story &&
+                            coach &&
+                            !tutorial &&
+                            matchMedia('(max-width: 740px)').matches
+                          )
+                            spotlight('.story-live');
+                        }
                         return ok;
                       }}
                     />
@@ -488,8 +599,8 @@ export default function App() {
                       <option value="policy">央行决议</option>
                     </select>
                   </div>
-                  <CrisisNews snapshot={s} open={() => setView('crisis')} />
-                  <WorldNews snapshot={s} open={() => setView('world')} />
+                  {!story && <CrisisNews snapshot={s} open={() => setView('crisis')} />}
+                  {!story && <WorldNews snapshot={s} open={() => setView('world')} />}
                   <EventList
                     events={s.events.filter((e) => eventFilter === 'all' || e.kind === eventFilter)}
                   />
@@ -497,6 +608,13 @@ export default function App() {
                 </section>
               )}
               {view === 'history' && <HistoryPanel volatilityModel={s.volatilityModel} />}
+              {view === 'review' && story && (
+                <StoryReplay
+                  key={'replay-' + s.sessionId}
+                  story={story}
+                  capital={s.account.initialBalance}
+                />
+              )}
               {view === 'review' && <Review journal={tradeJournal(s.account.fills)} />}
               {(view === 'terminal' || view === 'review') && (
                 <section className="panel positions-panel" id="orders">
@@ -541,7 +659,7 @@ export default function App() {
                   </div>
                   <div className="table-scroll">
                     {tab === 'limits' ? (
-                      <LimitOrders account={s.account} busy={busy} act={act} />
+                      <LimitOrders account={s.account} busy={locked} act={act} />
                     ) : (
                       <>
                         <table
@@ -592,7 +710,7 @@ export default function App() {
                                         levels={p}
                                         snapshot={s}
                                         units={p.units}
-                                        busy={busy}
+                                        busy={locked}
                                         error={error}
                                         onSave={(levels) =>
                                           act(
@@ -620,13 +738,13 @@ export default function App() {
                                     <td>
                                       <PartialClose
                                         position={p}
-                                        busy={busy}
+                                        busy={locked}
                                         act={act}
                                         error={error}
                                       />
                                       <button
                                         className="close-position"
-                                        disabled={busy}
+                                        disabled={locked}
                                         onClick={() =>
                                           void act(
                                             `positions/${p.id}/close`,
@@ -649,21 +767,23 @@ export default function App() {
                                       <b>{f.pair}</b>
                                     </td>
                                     <td>
-                                      {f.remainingUnits
-                                        ? '部分平仓'
-                                        : f.trigger
-                                          ? f.trigger.kind === 'takeProfit'
-                                            ? '止盈平仓'
-                                            : f.trigger.kind === 'trailingStop'
-                                              ? '追踪止损平仓'
-                                              : '止损平仓'
-                                          : f.action === 'open'
-                                            ? f.limitPrice
-                                              ? '限价开仓'
-                                              : '开仓'
-                                            : f.action === 'close'
-                                              ? '平仓'
-                                              : '强平'}{' '}
+                                      {f.storyClose
+                                        ? '收盘结算'
+                                        : f.remainingUnits
+                                          ? '部分平仓'
+                                          : f.trigger
+                                            ? f.trigger.kind === 'takeProfit'
+                                              ? '止盈平仓'
+                                              : f.trigger.kind === 'trailingStop'
+                                                ? '追踪止损平仓'
+                                                : '止损平仓'
+                                            : f.action === 'open'
+                                              ? f.limitPrice
+                                                ? '限价开仓'
+                                                : '开仓'
+                                              : f.action === 'close'
+                                                ? '平仓'
+                                                : '强平'}{' '}
                                       · {f.side === 'buy' ? '买入' : '卖出'}
                                       {f.limitPrice !== undefined && (
                                         <small className="trigger-detail">
@@ -722,57 +842,63 @@ export default function App() {
                         全部事件 <ArrowRight size={13} />
                       </button>
                     </div>
-                    <div className="next-report">
-                      <Clock3 size={14} />
-                      <span>下一份经济观察</span>
-                      <b>{clock(s.agent.nextReport)}</b>
-                      <span className="muted">
-                        还有 {Math.ceil(s.agent.nextReport - s.minute)} 分钟
-                      </span>
-                      <span className="report-label">游戏时间</span>
-                    </div>
-                    <CrisisNews snapshot={s} open={() => setView('crisis')} />
-                    <WorldNews snapshot={s} open={() => setView('world')} />
+                    {!story && (
+                      <div className="next-report">
+                        <Clock3 size={14} />
+                        <span>下一份经济观察</span>
+                        <b>{clock(s.agent.nextReport)}</b>
+                        <span className="muted">
+                          还有 {Math.ceil(s.agent.nextReport - s.minute)} 分钟
+                        </span>
+                        <span className="report-label">游戏时间</span>
+                      </div>
+                    )}
+                    {!story && <CrisisNews snapshot={s} open={() => setView('crisis')} />}
+                    {!story && <WorldNews snapshot={s} open={() => setView('world')} />}
                     {s.events.length > 0 && <EventList events={s.events} compact />}
                     <OpeningBriefs briefs={s.openingBriefs} compact />
                   </section>
-                  <section className="panel director-panel">
-                    <div className="panel-title">
-                      <div className="heading-with-icon">
-                        <h2>情景设置</h2>
+                  {story ? (
+                    <StoryLog story={story} />
+                  ) : (
+                    <section className="panel director-panel">
+                      <div className="panel-title">
+                        <div className="heading-with-icon">
+                          <h2>情景设置</h2>
+                        </div>
+                        <span className="subtle-badge">
+                          {s.agent.mode === 'external' ? '外部 Agent' : '本地情景'}
+                        </span>
                       </div>
-                      <span className="subtle-badge">
-                        {s.agent.mode === 'external' ? '外部 Agent' : '本地情景'}
-                      </span>
-                    </div>
-                    <div className="director-status">
-                      <div>
-                        <h3>
-                          {
+                      <div className="director-status">
+                        <div>
+                          <h3>
                             {
-                              observing: '等待下一次经济报告',
-                              generating: '正在后台生成',
-                              ready: '情景已就绪',
-                              published: '新的事件已发布',
-                              fallback: '本次使用本地降级',
-                              rejected: '情景未被采纳',
-                            }[s.agent.phase]
-                          }
-                        </h3>
+                              {
+                                observing: '等待下一次经济报告',
+                                generating: '正在后台生成',
+                                ready: '情景已就绪',
+                                published: '新的事件已发布',
+                                fallback: '本次使用本地降级',
+                                rejected: '情景未被采纳',
+                              }[s.agent.phase]
+                            }
+                          </h3>
+                        </div>
                       </div>
-                    </div>
-                    <p className="director-summary">{s.agent.summary}</p>
-                    <AgentPanel agent={s.agent} busy={busy} act={act} />
-                    <EventDirector snapshot={s} busy={busy} act={act} />
-                    <div className="director-footer">
-                      <span>
-                        <i className="dot" /> 已发布 {s.agent.accepted} 个事件
-                      </span>
-                      <button className="text-button" onClick={() => setView('economies')}>
-                        经济体观察 <ArrowRight size={12} />
-                      </button>
-                    </div>
-                  </section>
+                      <p className="director-summary">{s.agent.summary}</p>
+                      <AgentPanel agent={s.agent} busy={busy} act={act} />
+                      <EventDirector snapshot={s} busy={busy} act={act} />
+                      <div className="director-footer">
+                        <span>
+                          <i className="dot" /> 已发布 {s.agent.accepted} 个事件
+                        </span>
+                        <button className="text-button" onClick={() => setView('economies')}>
+                          经济体观察 <ArrowRight size={12} />
+                        </button>
+                      </div>
+                    </section>
+                  )}
                 </div>
               )}
               {s.source.kind !== 'reference' && (
@@ -784,7 +910,7 @@ export default function App() {
                 </span>
                 <span>
                   虚拟资金 ·{' '}
-                  {import.meta.env.MODE === 'offline' ? '刷新前请保存进度' : '非实时行情'} · V 0.9
+                  {import.meta.env.MODE === 'offline' ? '刷新前请保存进度' : '非实时行情'} · V 1.0
                 </span>
               </footer>
             </>
@@ -826,6 +952,9 @@ export default function App() {
                   新局创建成功后将替换当前持仓和交易记录。新的世界从 $10,000
                   虚拟资金开始，市场起始暂停。
                 </p>
+                <button className="text-button" disabled={busy} onClick={() => void menu()}>
+                  改玩「收盘之前」剧情模式 →
+                </button>
                 <label className="baseline-choice">
                   开局汇率来源
                   <select
@@ -856,9 +985,7 @@ export default function App() {
                   <button
                     className="primary-button"
                     onClick={() => {
-                      void reset(newBaseline).then((ok) => {
-                        if (ok) setModal(null);
-                      });
+                      void start(undefined, undefined, newBaseline);
                     }}
                     disabled={busy}
                   >
@@ -883,7 +1010,11 @@ export default function App() {
                     K 线的「5 分钟」表示一根蜡烛覆盖 5
                     个游戏分钟，与运行速度分开设置；当前蜡烛会逐秒更新。
                   </li>
-                  <li>每 3 个游戏小时有一份经济报告，期间可能出现突发事件。</li>
+                  <li>
+                    {story
+                      ? '11:00 和 13:00 处理来电。15:00 收盘后自动结算。'
+                      : '每 3 个游戏小时有一份经济报告，期间可能出现突发事件。'}
+                  </li>
                   <li>做多按买价开仓、卖价平仓；做空相反。成交另有滑点和手续费。</li>
                   <li>
                     限价买入看 ASK，卖出看
@@ -899,9 +1030,11 @@ export default function App() {
                   </li>
                 </ul>
                 <div className="modal-disclosure">
-                  {s?.agent.mode === 'external'
-                    ? '外部 Agent 已启用，事件后台生成并校验，异常时可降级为本地情景。'
-                    : '当前使用本地导演。外部 Agent 代码已接通，配置后可在「情景设置」切换。'}
+                  {story
+                    ? '剧情模式采用固定局号和本地事件。'
+                    : s?.agent.mode === 'external'
+                      ? '外部 Agent 已启用，事件后台生成并校验，异常时可降级为本地情景。'
+                      : '当前使用本地导演。外部 Agent 代码已接通，配置后可在「情景设置」切换。'}
                   图表为合成行情，内部经济是基于历史统计的模型推演。
                   {import.meta.env.MODE === 'offline'
                     ? '离线版请先手动保存，刷新后可在本浏览器读档。'

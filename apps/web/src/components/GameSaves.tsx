@@ -1,5 +1,7 @@
+import { newId } from '../lib/id';
 import { useRef, useState } from 'react';
 import { Save, X, Archive } from 'lucide-react';
+import { storySettings, storyRoles } from '@fx/contracts';
 import type { SaveInfo } from '@fx/contracts';
 import { day, clock, money } from '../lib/format';
 
@@ -12,7 +14,9 @@ export function GameSaves({
   error,
   save,
   load,
+  readOnly = false,
 }: {
+  readOnly?: boolean;
   busy: boolean;
   error: string;
   save: (key: string) => Promise<SaveInfo>;
@@ -48,7 +52,7 @@ export function GameSaves({
         if (await load(existing.key)) modal.current?.close();
         else setLoadFailed(true);
       } else {
-        const key = existing?.key ?? crypto.randomUUID();
+        const key = existing?.key ?? newId();
         const slot = { ...(await save(key)), key };
         localStorage.setItem(slotName(index), JSON.stringify(slot));
         setSlots(slots.map((prev, i) => (index === i ? slot : prev)));
@@ -99,6 +103,12 @@ export function GameSaves({
                 <strong>
                   第 {day(slot.minute)} 天 · {clock(slot.minute, true)}　{slot.pair}
                 </strong>
+                {slot.story && (
+                  <p className="accent">
+                    {storySettings[slot.story.setting]?.title} · {storyRoles[slot.story.role]?.name}{' '}
+                    · {slot.story.code}
+                  </p>
+                )}
                 <p>
                   净值 ${money(slot.equity)} · {slot.positions} 笔持仓 · {slot.pending} 笔挂单
                 </p>
@@ -129,16 +139,18 @@ export function GameSaves({
                     读档
                   </button>
                 )}
-                <button
-                  disabled={busy}
-                  className="save-write"
-                  onClick={() =>
-                    slot ? setConfirm({ index, action: 'save' }) : void perform(index, 'save')
-                  }
-                >
-                  <Save size={13} />
-                  {slot ? '覆盖存档' : '保存进度'}
-                </button>
+                {!readOnly && (
+                  <button
+                    disabled={busy}
+                    className="save-write"
+                    onClick={() =>
+                      slot ? setConfirm({ index, action: 'save' }) : void perform(index, 'save')
+                    }
+                  >
+                    <Save size={13} />
+                    {slot ? '覆盖存档' : '保存进度'}
+                  </button>
+                )}
               </div>
             )}
           </section>

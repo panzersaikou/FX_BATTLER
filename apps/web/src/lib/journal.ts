@@ -47,7 +47,7 @@ export function journalCsv(journal: Journal) {
         openingFee,
         fill.fee,
         net,
-        fill.trigger?.kind ?? fill.action,
+        fill.storyClose ? 'storyClose' : (fill.trigger?.kind ?? fill.action),
       ].join(','),
     );
   }
