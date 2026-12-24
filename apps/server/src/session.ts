@@ -650,6 +650,21 @@ export class Session {
   snapshot(pair: Pair): Snapshot {
     return expandSnapshot(this.compactSnapshot(pair));
   }
+  private quoteAnchor(): Snapshot['quoteAnchor'] {
+    const minute = Math.floor(this.world.minute / 5) * 5 - 60;
+    const usd: NonNullable<Snapshot['quoteAnchor']>['usd'] = { USD: 1 };
+    for (const { currency } of this.world.economies) {
+      if (currency === 'USD') continue;
+      const close = this.world.candles[currency + '/USD']?.find(
+        (bar) => bar.minute === minute,
+      )?.close;
+      // If a legacy world has incomplete history, keep the whole watchlist
+      // on its session basis rather than silently mixing reference times.
+      if (!close || close <= 0 || !Number.isFinite(close)) return;
+      usd[currency] = close;
+    }
+    return { minute, usd };
+  }
   compactSnapshot(pair: Pair): CompactSnapshot {
     if (!this.world.pairs.includes(pair)) throw new Error('本局不支持该货币对');
     return {
@@ -682,6 +697,7 @@ export class Session {
       },
       baselineDataset,
       quoteVolatility: this.world.volatility,
+      ...(!this.story && { quoteAnchor: this.quoteAnchor() }),
       chartPair: pair,
       candles: this.world.candles[pair],
       economies: this.world.economies,

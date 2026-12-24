@@ -9,6 +9,8 @@ import {
   type Account,
   type AccountView,
   type OrderRequest,
+  type OrderJournal,
+  orderJournalSchema,
   type EventProposal,
   type MarketEvent,
   type Position,
@@ -512,6 +514,16 @@ function nextFillNumber(account: Account) {
   return account.fills.length ? Number(account.fills[0].id.slice(5)) + 1 : 1;
 }
 
+// Extract only the journal fields. A matched order also contains limit-book
+// state, which must never be copied wholesale into a position or fill.
+function journalFields(order: OrderJournal) {
+  if (order.note === undefined && order.trader === undefined) return {};
+  const parsed = orderJournalSchema.safeParse(order);
+  if (!parsed.success) throw new SimulationError('交易笔记或交易员无效');
+  const { note, trader } = parsed.data;
+  return { ...(note ? { note } : {}), ...(trader ? { trader } : {}) };
+}
+
 export function openPosition(world: World, account: Account, order: OrderRequest): Position {
   if (account.positions.length >= 20) throw new SimulationError('当前最多同时持有 20 笔仓位');
   const q = quote(world, order.pair),
@@ -527,8 +539,10 @@ export function openPosition(world: World, account: Account, order: OrderRequest
     trailingStopPct: order.trailingStopPct ?? null,
   };
   validateProtection(order.side, q, levels);
+  const journal = journalFields(order);
   const p: Position = {
     ...levels,
+    ...journal,
     trailingStopPrice: levels.trailingStopPct
       ? trailingPrice(order.side, protectionMark(q, order.side), levels.trailingStopPct)
       : null,
@@ -552,6 +566,7 @@ export function openPosition(world: World, account: Account, order: OrderRequest
     positionId: p.id,
     pair: p.pair,
     action: 'open',
+    ...journal,
     limitPrice: order.limitPrice,
     side: p.side,
     units: p.units,
@@ -625,8 +640,10 @@ export function submitOrder(world: World, account: Account, order: OrderRequest)
   });
   if (error) throw new SimulationError(error);
   const position = marketable ? openPosition(world, account, order) : undefined;
+  const { note, trader, ...execution } = order;
   account.limitOrders.unshift({
-    ...order,
+    ...execution,
+    ...journalFields({ note, trader }),
     limitPrice,
     createdAt: world.minute,
     status: position ? 'filled' : 'pending',

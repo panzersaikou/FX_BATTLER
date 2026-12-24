@@ -140,6 +140,18 @@ export function entryPrice(q: Quote, side: 'buy' | 'sell', limit?: number) {
   return limit === undefined ? value : (buy ? Math.min : Math.max)(value, limit);
 }
 
+// Journal fields belong to the account, never to market events or agent prompts.
+export const orderJournalSchema = z.object({
+  note: z
+    .string()
+    .trim()
+    .max(120, '交易笔记最多 120 字')
+    .transform((note) => note || undefined)
+    .optional(),
+  trader: z.enum(['self', 'rin', 'sora', 'kei']).optional(),
+});
+export type OrderJournal = z.infer<typeof orderJournalSchema>;
+
 export const orderSchema = protectionSchema
   .partial()
   .extend({
@@ -149,6 +161,7 @@ export const orderSchema = protectionSchema
     units: z.number().int().min(100).max(100_000),
     limitPrice: z.number().finite().positive().optional(),
     leverage: z.union([z.literal(1), z.literal(5), z.literal(10), z.literal(20)]),
+    ...orderJournalSchema.shape,
   })
   .strict();
 export type OrderRequest = z.infer<typeof orderSchema>;
@@ -654,7 +667,7 @@ export interface LimitOrder extends OrderRequest {
   resolvedAt?: number;
   positionId?: string;
 }
-export interface Position extends Protection {
+export interface Position extends Protection, OrderJournal {
   trailingStopPrice?: number | null;
   id: string;
   pair: Pair;
@@ -670,7 +683,7 @@ export interface ValuedPosition extends Position {
   pnl: number;
   mark: number;
 }
-export interface Fill {
+export interface Fill extends OrderJournal {
   storyClose?: boolean;
   id: string;
   positionId: string;
@@ -748,6 +761,9 @@ export interface Snapshot {
   source: BaselineSource;
   baselineDataset: BaselineDataset;
   quotes: Quote[];
+  // Latest five-minute boundary minus one hour. One USD leg per currency
+  // suffices for every direction; the quote's original changePct stays intact.
+  quoteAnchor?: { minute: number; usd: Partial<Record<Currency, number>> };
   chartPair: Pair;
   candles: Candle[];
   economies: Economy[];

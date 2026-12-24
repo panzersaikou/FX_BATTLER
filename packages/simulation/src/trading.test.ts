@@ -186,3 +186,38 @@ it('keeps the newest 40 resolutions when a long resting limit fills late', () =>
   expect(a.limitOrders).toHaveLength(40);
   expect(a.limitOrders.find((o) => o.requestId === waiting.requestId)?.status).toBe('filled');
 });
+
+it('validates optional journal text and attribution without changing execution or copying notes onto exits', () => {
+  const { w, a, order } = setup();
+  const plain = createAccount();
+  const request = order();
+  const note = '我'.repeat(120);
+  for (const trader of ['self', 'rin', 'sora', 'kei']) {
+    expect(orderSchema.parse({ ...request, trader, note: '  ' + note + '  ' })).toMatchObject({
+      trader,
+      note,
+    });
+  }
+  for (const patch of [{ trader: 'other' }, { note: note + '!' }, { note: 22 }]) {
+    expect(orderSchema.safeParse({ ...request, ...patch }).success).toBe(false);
+  }
+  const baseline = submitOrder(w, plain, request)!;
+  expect(baseline).not.toHaveProperty('trader');
+  expect(plain.fills[0]).not.toHaveProperty('note');
+  const position = submitOrder(w, a, { ...request, note: '  ' + note + '  ', trader: 'rin' })!;
+  expect(position).toEqual({ ...baseline, note, trader: 'rin' });
+  expect(a.fills[0]).toEqual({ ...plain.fills[0], note, trader: 'rin' });
+  expect(a.balance).toBe(plain.balance);
+  closePosition(w, a, position.id, undefined, 500);
+  closePosition(w, plain, baseline.id, undefined, 500);
+  expect(a.positions[0]).toMatchObject({ note, trader: 'rin' });
+  expect(a.fills[0]).toEqual(plain.fills[0]);
+  expect(a.fills[0]).not.toHaveProperty('note');
+  expect(a.fills[0]).not.toHaveProperty('trader');
+  closePosition(w, a, position.id);
+  expect(a.fills.at(-1)).toMatchObject({ note, trader: 'rin' });
+  const blank = submitOrder(w, a, order({ note: '  ', limitPrice: 2 }))!;
+  expect(blank).not.toHaveProperty('note');
+  expect(a.fills[0]).not.toHaveProperty('note');
+  expect(a.limitOrders[0]).not.toHaveProperty('note');
+});

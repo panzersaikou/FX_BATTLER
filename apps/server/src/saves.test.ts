@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Snapshot } from '@fx/contracts';
+import { economy, quote, settlePositions } from '@fx/simulation';
 import { Session } from './session';
 import { createApp } from './app';
 
@@ -107,3 +108,35 @@ it('persists a private save across server restart and validates trade and save r
     await app.close();
   }
 }, 30000);
+
+it('keeps a private limit note through checkpoint, delayed execution, repeated snapshot and close', () => {
+  const s = new Session(undefined, undefined, { seed: 48 });
+  const pair = 'EUR/USD';
+  const journal = { note: '我等回撤后再入场。', trader: 'sora' } as const;
+  const pending = { ...order(), ...journal, limitPrice: quote(s.world, pair).mid * 0.99 };
+  s.order(pending);
+  const game = s.capture(pair);
+  expect(game.account.limitOrders[0]).toMatchObject({ ...journal, status: 'pending' });
+  expect(JSON.stringify(game.info)).not.toContain(journal.note);
+  expect(JSON.stringify(game.world)).not.toContain(journal.note);
+  const loaded = new Session(undefined, undefined, { restore: JSON.parse(JSON.stringify(game)) });
+  loaded.order(pending);
+  expect(loaded.account.limitOrders).toHaveLength(1);
+  expect(() => loaded.order({ ...pending, note: '另一个决定' })).toThrow('重复');
+  expect(loaded.compactSnapshot(pair).account.limitOrders[0]).toMatchObject(journal);
+  economy(loaded.world, 'EUR').usdValue *= 0.98;
+  settlePositions(loaded.world, loaded.account);
+  for (const { account } of [loaded.compactSnapshot(pair), loaded.snapshot(pair)]) {
+    expect(account.limitOrders[0]).toMatchObject({ ...journal, status: 'filled' });
+    expect(account.positions[0]).toMatchObject(journal);
+    expect(account.fills[0]).toMatchObject({ ...journal, action: 'open' });
+    expect(account.fills[0]).not.toHaveProperty('requestId');
+    expect(account.positions[0]).not.toHaveProperty('status');
+  }
+  const resumed = new Session(undefined, undefined, { restore: loaded.capture(pair) });
+  expect(resumed.account.positions[0]).toMatchObject(journal);
+  resumed.close(resumed.account.positions[0].id);
+  expect(resumed.snapshot(pair).account.fills[1]).toMatchObject(journal);
+  expect(resumed.account.fills[0]).not.toHaveProperty('note');
+  expect(s.account.limitOrders[0].status).toBe('pending');
+});

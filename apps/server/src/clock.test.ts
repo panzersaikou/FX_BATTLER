@@ -161,3 +161,33 @@ it('processes limit orders on the event tick before any subsequent market move',
   expect(s.account.fills[0].price).toBeLessThanOrEqual(ask * 0.9999);
   expect(s.account.fills[0].minute).toBe(s.world.events[0].minute);
 });
+
+it('anchors watchlist moves to the actual close one hour before the latest five-minute boundary', async () => {
+  const { session } = timed();
+  try {
+    const sample = () => session.snapshot('EUR/JPY');
+    const opening = sample();
+    const start = opening.quoteAnchor!;
+    expect(start.minute).toBe(-60);
+    expect(start.usd.USD).toBe(1);
+    for (const { pair } of opening.quotes) {
+      const [a, b] = pair.split('/') as (keyof typeof start.usd)[];
+      const close = session.world.candles[pair].find((c) => c.minute === -60)!.close;
+      expect(start.usd[a]! / start.usd[b]!).toBeCloseTo(close, 8);
+    }
+    await session.advanceSeconds(299);
+    expect(sample().quoteAnchor).toEqual(start);
+    await session.advanceSeconds(1);
+    expect(sample().quoteAnchor?.minute).toBe(-55);
+    await session.advanceSeconds(3300);
+    const next = sample();
+    expect(next.quoteAnchor?.minute).toBe(0);
+    expect(next.quoteAnchor!.usd.EUR! / next.quoteAnchor!.usd.JPY!).toBeCloseTo(
+      opening.candles.find((c) => c.minute === 0)!.close,
+      10,
+    );
+    expect(next.quoteAnchor).toEqual(session.compactSnapshot('USD/JPY').quoteAnchor);
+  } finally {
+    session.dispose();
+  }
+});
