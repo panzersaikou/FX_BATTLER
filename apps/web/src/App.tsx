@@ -18,13 +18,15 @@ import {
   X,
 } from 'lucide-react';
 import { Launch } from './components/Launch';
-import { IdentityPicker, EntryNote } from './components/Identity';
+import { IdentityButton, IdentityPicker, EntryNote } from './components/Identity';
+import { LifeLedger } from './components/LifeLedger';
+import { tradingResult } from './lib/life';
 import { preferredTrader, rememberTrader, watchPairs } from './lib/traders';
 import { compareQuote } from './lib/compareQuote';
 import { StoryReplay } from './components/StoryReplay';
 import { StoryPlay, StoryLog } from './components/StoryPlay';
 import { guided } from './lib/story';
-import type { BaselineMode, Pair, StoryConfig } from '@fx/contracts';
+import type { BaselineMode, Pair, StoryConfig, LifeRole } from '@fx/contracts';
 import { simulationSpeeds, type SimulationSpeed } from '@fx/contracts';
 import { Review } from './components/Review';
 import { tradeJournal } from './lib/journal';
@@ -59,7 +61,8 @@ type View = (typeof navItems)[number]['id'];
 
 export default function App() {
   const [view, setView] = useState<View>('terminal'),
-    [trader, setTrader] = useState(preferredTrader),
+    [preference, setTrader] = useState(preferredTrader),
+    [identity, setIdentity] = useState<'both' | 'life' | null>(null),
     [fromOpen, setFromOpen] = useState(false),
     [coach, setCoach] = useState(() => guided()),
     [pair, setPair] = useState<Pair>('EUR/USD'),
@@ -125,7 +128,8 @@ export default function App() {
   }, [view, s?.sessionId]);
   const SimulationPanel = view === 'world' ? WorldPanel : CrisisPanel;
   const q = s?.quotes.find((q) => q.pair === pair);
-  const change = s ? s.account.equity - s.account.initialBalance : 0;
+  const trader = s?.life?.role ?? preference;
+  const change = s ? tradingResult(s.account, s.life) : 0;
   const watch = s
     ? search
       ? s.quotes.filter((q) =>
@@ -154,9 +158,11 @@ export default function App() {
     config?: StoryConfig,
     key?: string,
     baseline: BaselineMode = 'historical',
+    life?: LifeRole,
   ) => {
-    const ok = await reset(baseline, key, config);
+    const ok = await reset(baseline, key, config, life);
     if (ok) {
+      setIdentity(null);
       setTab('positions');
       setView('terminal');
       setSearch('');
@@ -208,6 +214,7 @@ export default function App() {
         confirmReplace={
           !!s &&
           (!!story ||
+            !!s.life ||
             s.revision !== 0 ||
             s.minute !== 0 ||
             !!s.account.fills.length ||
@@ -271,15 +278,31 @@ export default function App() {
               ))}
           </nav>
           <div className="topbar-right">
-            {!story && (
-              <IdentityPicker
-                trader={trader}
-                choose={(id) => {
-                  rememberTrader(id);
-                  setTrader(id);
-                }}
-              />
-            )}
+            {!story &&
+              (s?.life ? (
+                <LifeLedger
+                  key={s.sessionId}
+                  s={s}
+                  life={s.life}
+                  chart={(p) => {
+                    setView('terminal');
+                    setPair(p);
+                    setSearch('');
+                  }}
+                  act={act}
+                  busy={busy}
+                  error={error}
+                  clearError={clearError}
+                />
+              ) : (
+                <IdentityButton
+                  trader={trader}
+                  open={() => {
+                    clearError();
+                    setIdentity('both');
+                  }}
+                />
+              ))}
             <button
               className="side-help"
               onClick={() => setModal('help')}
@@ -930,7 +953,7 @@ export default function App() {
                 </span>
                 <span>
                   虚拟资金 ·{' '}
-                  {import.meta.env.MODE === 'offline' ? '刷新前请保存进度' : '非实时行情'} · V 1.0.1
+                  {import.meta.env.MODE === 'offline' ? '刷新前请保存进度' : '非实时行情'} · V 1.1
                 </span>
               </footer>
             </>
@@ -947,6 +970,23 @@ export default function App() {
             </button>
           )}
         </div>
+      )}
+      {identity && (
+        <IdentityPicker
+          trader={trader}
+          busy={busy}
+          error={error}
+          choose={
+            identity === 'both'
+              ? (id) => {
+                  rememberTrader(id);
+                  setTrader(id);
+                }
+              : undefined
+          }
+          close={() => setIdentity(null)}
+          begin={(role) => start(undefined, undefined, 'historical', role)}
+        />
       )}
       {modal && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
@@ -967,12 +1007,24 @@ export default function App() {
             {modal === 'reset' ? (
               <>
                 <p>
-                  新账户从 $10,000
-                  虚拟资金开始。确认后会替换当前持仓和交易记录，请先保存需要的进度。
+                  自由交易从 $10,000
+                  虚拟资金开始。新一局会替换当前账户和交易记录，请先保存需要的进度。
                 </p>
-                <button className="text-button" disabled={busy} onClick={() => void menu()}>
-                  改玩「收盘之前」剧情模式 →
-                </button>
+                <div className="reset-alternates">
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      clearError();
+                      setModal(null);
+                      setIdentity('life');
+                    }}
+                  >
+                    选择生活账户
+                  </button>
+                  <button disabled={busy} onClick={() => void menu()}>
+                    改玩「收盘之前」剧情模式 →
+                  </button>
+                </div>
                 <label className="baseline-choice">
                   开局汇率来源
                   <select
@@ -1022,7 +1074,9 @@ export default function App() {
                 <ul>
                   {!story && (
                     <li>
-                      点「我的身份」调整自选排序和交易笔记的署名。笔记会跟随订单保存在持仓和复盘里。
+                      {s?.life
+                        ? '生活账本按模拟时间收支。暂停时可在两个账户之间换汇转账，净入金不计交易盈亏。点「新的一局」可以回到自由交易。'
+                        : '在「我的身份」里可以只换自选排序和交易笔记署名，也可以另开生活账户，体验角色的日常收支。'}
                     </li>
                   )}
                   <li>

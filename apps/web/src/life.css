@@ -1,0 +1,373 @@
+.reset-alternates {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 18px;
+  margin-top: 12px;
+}
+.reset-alternates button,
+.life-chart {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 6px 0;
+  color: var(--blue);
+  white-space: nowrap;
+}
+.reset-alternates button + button {
+  color: var(--secondary);
+}
+.reset-alternates button:hover,
+.life-chart:hover {
+  text-decoration: underline;
+}
+.identity-actions,
+.life-intro,
+.life-preview,
+.life-secondary,
+.life-next,
+.life-tabs,
+.life-row,
+.life-item,
+.life-input,
+.life-subhead,
+.life-owned {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.life-preview,
+.life-next,
+.life-item,
+.life-input,
+.life-subhead,
+.life-row {
+  justify-content: space-between;
+}
+.life-preview,
+.life-terms,
+.life-error {
+  margin: 0 var(--inner) 16px;
+}
+.life-preview {
+  color: var(--secondary);
+  padding: 12px 14px;
+  background: var(--raised);
+  border-radius: 5px;
+  font-size: 12px;
+}
+.life-preview b,
+.life-term b,
+.life-item b,
+.life-row b,
+.life-next b,
+.life-capital b {
+  font: 500 13px var(--numerals);
+  color: var(--text);
+}
+.life-preview b {
+  margin-left: 4px;
+}
+.life-secondary {
+  white-space: nowrap;
+  justify-content: center;
+  gap: 6px;
+  background: #1b2431;
+  border: 1px solid #36465b;
+  border-radius: 5px;
+  color: #cee1fc;
+  padding: 9px 14px;
+  font-weight: 500;
+}
+.life-secondary:enabled:hover {
+  background: #253752;
+  border-color: #547bb4;
+}
+.identity-choice .primary-button {
+  padding-inline: 14px;
+}
+.life-intro .trader-face {
+  width: 46px;
+}
+.life-intro h3,
+.life-item h3 {
+  font-size: 16px;
+}
+.life-intro span:not(.trader-face),
+.ledger small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.life-intro > div {
+  display: grid;
+  gap: 3px;
+}
+.life-capital {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  padding-block: 18px;
+  margin-block: 16px;
+  border-block: 1px solid var(--border);
+}
+.life-capital > div {
+  color: var(--secondary);
+  font-size: 12px;
+  min-width: 0;
+}
+.life-capital strong {
+  display: block;
+  margin-top: 4px;
+  font: 600 22px var(--numerals);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.life-capital .life-secondary {
+  margin-top: 14px;
+  width: 100%;
+  padding: 8px;
+}
+.life-capital small {
+  display: block;
+  margin-top: 4px;
+}
+.life-capital small b {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.life-term {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr auto;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  gap: 8px;
+}
+.life-term small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.life-terms h3 + .life-term {
+  margin-top: 4px;
+}
+.life-terms p,
+.life-hint,
+.life-action p,
+.life-caution,
+.life-error {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.65;
+  margin-top: 11px;
+}
+.life-terms .opening-warning,
+.identity-picker .life-caution {
+  color: var(--amber);
+}
+.life-error {
+  color: var(--red);
+}
+.ledger-trigger > span:nth-child(3) {
+  font: 12px var(--numerals);
+  color: var(--text);
+}
+.ledger {
+  padding: 0 var(--inner) 20px;
+  width: min(598px, calc(100% - 24px));
+}
+.ledger header {
+  padding: 19px 0 0;
+}
+.ledger .life-error {
+  margin-inline: 0;
+}
+.life-next {
+  margin-top: 16px;
+}
+.life-next > div {
+  display: grid;
+  gap: 4px;
+}
+.life-next b {
+  white-space: nowrap;
+  margin-left: 6px;
+}
+.life-next .life-secondary {
+  color: var(--blue);
+  font-size: 12px;
+}
+.life-tabs,
+.life-subhead {
+  margin-top: 14px;
+  border-bottom: 1px solid var(--edge, var(--border));
+  gap: 21px;
+  min-height: 44px;
+}
+.life-tabs button {
+  color: var(--muted);
+  padding: 11px 0;
+  border-bottom: 2px solid transparent;
+}
+.life-tabs button[aria-pressed='true'] {
+  color: var(--blue);
+  border-color: var(--blue);
+}
+.life-tabs button:hover {
+  color: var(--text);
+}
+.life-row {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--border);
+  align-items: baseline;
+}
+.life-row div:last-child {
+  text-align: right;
+  flex: none;
+}
+.life-row small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+}
+.life-row b {
+  font-weight: 600;
+  font-size: 14px;
+}
+.life-rows {
+  max-height: min(38dvh, 332px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.life-item,
+.life-input {
+  margin-top: 14px;
+  color: var(--secondary);
+}
+.life-item h3 {
+  color: var(--text);
+}
+.life-action p {
+  font-size: 13px;
+}
+.life-input input {
+  background: var(--bg);
+  border: 1px solid var(--outline);
+  color: var(--text);
+  padding: 9px;
+  width: 50%;
+  font: 16px var(--numerals);
+  text-align: right;
+  border-radius: 4px;
+}
+.life-action .primary-button {
+  margin: 18px 0 0;
+  width: 100%;
+  justify-content: center;
+}
+.life-owned {
+  color: var(--up);
+  margin-top: 14px;
+}
+@media (max-width: 1240px) {
+  .ledger-trigger > span:nth-child(3) {
+    display: none;
+  }
+}
+@media (max-width: 550px) {
+  .identity-actions,
+  .identity-choice > button {
+    width: 100%;
+  }
+  .identity-actions button {
+    flex: 1;
+    padding-inline: 6px;
+  }
+  .life-intro .trader-face {
+    width: 39px;
+  }
+  .life-term {
+    grid-template-columns: 1fr auto;
+    gap: 3px;
+  }
+  .life-term small {
+    grid-row: 2;
+  }
+  .life-term b {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  .life-preview {
+    gap: 6px;
+    padding: 10px;
+  }
+  .life-preview span:first-child,
+  .ledger-trigger .ledger-wide {
+    display: none;
+  }
+  .life-preview b {
+    margin-left: 0;
+    font-size: 12px;
+  }
+  .ledger header {
+    padding-top: 14px;
+  }
+  .life-capital {
+    gap: 9px;
+    margin-block: 13px;
+    padding-block: 14px;
+  }
+  .life-capital strong {
+    font-size: clamp(16px, 5vw, 21px);
+  }
+  .life-capital small,
+  .life-capital small b {
+    font-size: 11px;
+  }
+  .life-secondary {
+    padding-inline: 8px;
+  }
+  .life-next .life-secondary {
+    padding-inline: 8px;
+  }
+  .life-next span {
+    font-size: 12px;
+  }
+  .life-next b {
+    display: inline-block;
+    margin-left: 0;
+  }
+  .life-hint {
+    font-size: 11px;
+  }
+  .life-tabs {
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .life-row small {
+    font-size: 10px;
+  }
+  .life-input {
+    flex-wrap: wrap;
+  }
+  .life-row {
+    gap: 5px;
+  }
+}
+@media (max-width: 380px) {
+  .life-secondary svg,
+  .ledger-trigger > .trader-face {
+    display: none;
+  }
+  .life-tabs button {
+    font-size: 12px;
+  }
+  .life-preview span {
+    display: grid;
+  }
+  .identity-actions button {
+    font-size: 12px;
+  }
+  .life-item {
+    flex-wrap: wrap;
+  }
+}

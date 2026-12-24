@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Info, NotebookPen } from 'lucide-react';
 import { ProtectionControl } from './ProtectionControl';
 import {
+  lifeProfiles,
   protectionError,
   protectionMark,
   limitReached,
@@ -36,7 +37,11 @@ export function OrderTicket({
 }) {
   const [side, setSide] = useState<'buy' | 'sell'>('buy'),
     [units, setUnits] = useState(
-      snapshot.story ? String(startingUnits[snapshot.story.role]) : '1000',
+      snapshot.story
+        ? String(startingUnits[snapshot.story.role])
+        : snapshot.life
+          ? String(lifeProfiles[snapshot.life.role].units)
+          : '1000',
     ),
     [leverage, setLeverage] = useState<1 | 5 | 10 | 20>(1);
   const [levels, setLevels] = useState(noProtection);

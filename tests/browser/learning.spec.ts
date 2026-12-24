@@ -97,3 +97,33 @@ test('suggestions execute on schedule and real history exports observed data, wi
   await expect(page.getByText('已取消', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('the guide uses an affordable first lot for Rin and prices cross-pair exposure in USD', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('我的身份').click();
+  await page.getByRole('button', { name: /白浦凛/ }).click();
+  await button('开启生活账户').click();
+  await button('确认开户').click();
+  await expect(page.getByRole('region', { name: 'USD/JPY K 线图' })).toBeVisible();
+  await button('开始新手教程 →').click();
+  await button('教程第 3 步：先算敞口，再选杠杆').click();
+  const guide = page.getByRole('region', { name: '新手教程' });
+  await expect(guide).toContainText('买入 100 USD 的名义敞口约为 $100.00');
+  await expect(guide.locator('.lesson-quiz')).toContainText('同样 100 单位');
+  await page.locator('.watch-item').filter({ hasText: 'EUR/JPY' }).click();
+  await expect(button('买入做多 EUR')).toBeEnabled();
+  await expect(page.getByLabel('交易数量')).toHaveValue('100');
+  const exposure = await page
+    .locator('.order-summary div')
+    .filter({ hasText: '名义敞口' })
+    .locator('dd')
+    .innerText();
+  await expect(guide).toContainText('买入 100 EUR 的名义敞口约为 ' + exposure);
+  await button('下一步').click();
+  await expect(guide).toContainText('100 单位、1×');
+  await button('买入做多 EUR').click();
+  await expect(guide).toContainText('已记录练习开仓：EUR/JPY · 100 单位');
+});

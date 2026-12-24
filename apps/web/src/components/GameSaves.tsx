@@ -4,6 +4,7 @@ import { Save, X, Archive } from 'lucide-react';
 import { storySettings, storyRoles } from '@fx/contracts';
 import type { SaveInfo } from '@fx/contracts';
 import { day, clock, money } from '../lib/format';
+import { identities } from '../lib/traders';
 
 type Slot = SaveInfo & { key: string };
 const offline = import.meta.env.MODE === 'offline';
@@ -109,6 +110,7 @@ export function GameSaves({
                     · {slot.story.code}
                   </p>
                 )}
+                {slot.life && <p className="accent">{identities[slot.life]?.name} · 生活账户</p>}
                 <p>
                   净值 ${money(slot.equity)} · {slot.positions} 笔持仓 · {slot.pending} 笔挂单
                 </p>

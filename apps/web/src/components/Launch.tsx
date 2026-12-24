@@ -212,7 +212,7 @@ export function Launch({
       )}
       <div className="launch-notes">
         <span>虚拟资金 · 模拟行情 · 单人剧情</span>
-        <span>{import.meta.env.MODE === 'offline' ? '离线版 · ' : ''}V 1.0.1</span>
+        <span>{import.meta.env.MODE === 'offline' ? '离线版 · ' : ''}V 1.1</span>
       </div>
       {mode && (
         <StoryDialog

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { expandSnapshot, storySettings, type CompactSnapshot } from '@fx/contracts';
+import {
+  expandSnapshot,
+  storySettings,
+  lifeProfiles,
+  type LifeRole,
+  type CompactSnapshot,
+} from '@fx/contracts';
 import type {
   BaselineMode,
   BaselineStatus,
@@ -106,7 +112,11 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
         }
       } else data = await request<Snapshot>('/api/sessions', {});
       if (!mounted.current) return;
-      let selected = data.story ? storySettings[data.story.setting].pair : data.chartPair;
+      let selected = data.story
+        ? storySettings[data.story.setting].pair
+        : data.life
+          ? lifeProfiles[data.life.role].pair
+          : data.chartPair;
       if (saved && saved === data.sessionId) {
         try {
           const stored = sessionStorage.getItem('fx-chart');
@@ -260,7 +270,12 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
       setBusy(false);
     }
   };
-  const reset = async (baseline?: BaselineMode, saveKey?: string, story?: StoryConfig) => {
+  const reset = async (
+    baseline?: BaselineMode,
+    saveKey?: string,
+    story?: StoryConfig,
+    life?: LifeRole,
+  ) => {
     if (mutation.current) return false;
     mutation.current = true;
     setBusy(true);
@@ -268,10 +283,10 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
     try {
       const newSession = saveKey
           ? await request<Snapshot>('/api/saves/load', { key: saveKey })
-          : await request<Snapshot>('/api/sessions', { baseline, story }),
+          : await request<Snapshot>('/api/sessions', { baseline, story, life }),
         oldId = sessionId.current;
       const selected =
-        story || saveKey || !newSession.quotes.some((q) => q.pair === activePair.current)
+        story || life || saveKey || !newSession.quotes.some((q) => q.pair === activePair.current)
           ? newSession.chartPair
           : activePair.current;
       const data =
@@ -289,7 +304,7 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
       setNotice(
         saveKey
           ? '存档已载入，市场已暂停'
-          : story || !oldId
+          : story || life || !oldId
             ? ''
             : '新一局已创建，初始虚拟资金 $10,000',
       );

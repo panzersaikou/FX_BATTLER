@@ -30,7 +30,7 @@ export const identities: Record<Trader, Identity> = {
   sora: {
     name: '浅井空',
     line: '录音棚助理',
-    bio: '我给英国乐队混音，尾款还躺在英镑账户里。每次换汇前我都忍不住刷新三遍，等来的差价常常还不够买一罐咖啡。',
+    bio: '英国那支乐队每周用英镑付我混音费，到账就换成日元。上周多出来的钱正好够打车回家，这周我打算赶末班车。',
     prompt: '算上点差，这一趟还值吗？',
     focus: ['GBP/USD', 'EUR/GBP', 'GBP/JPY'],
   },

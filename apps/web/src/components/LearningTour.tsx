@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Snapshot, Pair } from '@fx/contracts';
+import { entryPrice, lifeProfiles, tradingFeeRate, type Snapshot, type Pair } from '@fx/contracts';
+import { startingUnits } from '../lib/story';
 import { price, money } from '../lib/format';
 
 type Destination = 'terminal' | 'economies' | 'events' | 'history';
@@ -67,6 +68,17 @@ export function LearningTour({
   const q = s.quotes.find((q) => q.pair === pair)!;
   const [base, quote] = pair.split('/');
   const baseEconomy = s.economies.find((e) => e.currency === base)!;
+  // Use the ticket's suggested lot for this mode. Margin is denominated in USD
+  // even when neither leg of the selected pair is USD.
+  const units = s.life
+    ? lifeProfiles[s.life.role].units
+    : s.story
+      ? startingUnits[s.story.role]
+      : 1000;
+  const quantity = units.toLocaleString('en-US');
+  const exposure = baseEconomy.usdValue * units;
+  const entryLoss = (exposure * (entryPrice(q, 'buy') - q.bid)) / q.mid;
+  const affordable = exposure + exposure * tradingFeeRate + entryLoss <= s.account.freeMargin;
   const opened = s.account.fills.find((f) => !oldFills.current.has(f.id) && f.action === 'open');
   const closed =
     opened &&
@@ -161,16 +173,17 @@ export function LearningTour({
         {step === 2 && (
           <>
             <p>
-              例如买 1,000 {base}，当前名义敞口约 ${money(baseEconomy.usdValue * 1000)}。1×
-              杠杆占用约同额保证金；10×
-              占用约十分之一。固定交易数量时，杠杆不会再次放大同一笔仓位的盈亏。
+              以 {pair} 为例，买入 {quantity} {base} 的名义敞口约为 ${money(exposure)}。 选择 1×
+              需要约 ${money(exposure)} 保证金，换成 10× 只需约 ${money(exposure / 10)}
+              。交易数量相同时，杠杆不会改变这笔仓位的盈亏。
             </p>
             <p>
-              余额是已结算资金；净值 = 余额 + 浮动盈亏；可用保证金 = 净值 − 已用保证金。保证金水平 =
-              净值 ÷ 已用保证金，低于 50% 时系统会强平。新手可先用 1× 和 1,000 单位。
+              净值 = 余额 + 浮动盈亏。可用保证金 = 净值 − 已用保证金。保证金水平 = 净值 ÷
+              已用保证金，低于 50% 时系统会强平。
+              {s.life && '生活费和交易资金分开记账，转入或转出的本金不计入交易盈亏。'}
             </p>
             {quiz(
-              '同样 1,000 单位，从 1× 换成 10× 会怎样？',
+              '同样 ' + quantity + ' 单位，从 1× 换成 10× 会怎样？',
               '占用更少保证金',
               '同一价格变化的盈亏再乘 10',
               '数量决定敞口；杠杆决定保证金。用释放的保证金继续加仓才会增大总敞口。',
@@ -179,10 +192,25 @@ export function LearningTour({
         )}
         {step === 3 && (
           <>
-            <p>
-              定位右侧「交易指令」，设置 <b>1,000 单位、1×</b>
-              ，再亲手点击「买入做多」。这是当前虚拟账户的真实操作，会留下交易记录；教程不会自动交易或重置你的游戏。也可以跳过本步。
-            </p>
+            {!opened && (
+              <p>
+                {s.story?.status === 'finished' ? (
+                  '本局已经收盘，可跳过练习，前往「交易复盘」查看结算。'
+                ) : s.story?.status === 'choice' ? (
+                  '请先答复来电，再继续开仓练习。'
+                ) : !affordable ? (
+                  <>
+                    按 1× 买入 {quantity} {base} 的可用保证金不足。可以跳过这一步，继续观察行情。
+                  </>
+                ) : (
+                  <>
+                    在「下单」面板选择「市价单」和「做多 / 买入」，设置 <b>{quantity} 单位、1×</b>
+                    。核对预计往返成本后，点击「买入做多 {base}
+                    」。本局会保留这笔交易，也可以跳过练习。
+                  </>
+                )}
+              </p>
+            )}
             <p>
               买入按 ASK，平仓按
               BID，卖出相反。两者的差就是点差；另外还有手续费与滑点。因此即使暂停行情，刚开仓也通常显示小额亏损。
@@ -216,11 +244,14 @@ export function LearningTour({
         {step === 5 && (
           <>
             <p>
-              开局就有几条模拟背景。开始后，每 3
-              个游戏小时有一份经济观察，另有随机突发事件。展开事件能看到市场预期、公布结果和传导链；高于预期的增长与高于预期的通胀，影响路径并不相同。
+              {s.story
+                ? '剧情快讯在 09:00、10:00、12:00 和 14:00 发布。11:00 和 13:00 有来电，答复后才能继续推进。'
+                : '开局有几条模拟背景。此后每 3 个游戏小时安排一份经济观察，另有随机突发事件。'}
+              展开事件能看到市场预期、公布结果和传导链。高于预期的增长与高于预期的通胀，影响路径并不相同。
             </p>
             <p>
-              「经济体」能查看内部状态、贸易联系和数据来源；「情景设置」可安排模拟事件。手动安排的情景会标明来源。
+              在「经济体」查看内部状态、贸易联系和数据来源。
+              {!s.story && '在「情景设置」可安排模拟事件，手动安排的情景会标明来源。'}
             </p>
             {quiz(
               '一个利好标题能保证汇率上涨吗？',

@@ -1,3 +1,4 @@
+import { lifeAccount } from './life';
 import { normalTrade } from './normalTrade';
 import { harborShift } from './story';
 import { crisisResponse } from './v08';
@@ -171,4 +172,11 @@ test('offline opens directly in the terminal and preserves the original trader a
 }) => {
   test.setTimeout(120000);
   await isolatedDocument(page, '', () => normalTrade(page));
+});
+
+test('offline trader life restores an open trade, account and wallet after a reload', async ({
+  page,
+}) => {
+  test.setTimeout(150000);
+  await isolatedDocument(page, '', () => lifeAccount(page));
 });
