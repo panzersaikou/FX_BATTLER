@@ -16,12 +16,14 @@
     "noUnusedParameters": true
   },
   "include": [
+    "scripts/**/*.ts",
     "apps/**/*.ts",
     "apps/**/*.tsx",
     "packages/**/*.ts",
     "vitest.config.ts",
     "playwright.config.ts",
     "tests/**/*.ts",
-    "playwright.offline.config.ts"
+    "playwright.offline.config.ts",
+    "playwright.production.config.ts"
   ]
 }

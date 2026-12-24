@@ -1,4 +1,4 @@
-import type { DomesticReading, DomesticState, Economy } from '@fx/contracts';
+import type { CrisisEffect, DomesticReading, DomesticState, Economy } from '@fx/contracts';
 import { observations } from './catalog';
 
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
@@ -68,7 +68,13 @@ export function initialDomestic(
 }
 
 /** Hourly latent conditions / nowcasts, not fabricated hourly official statistics. */
-export function advanceDomestic(e: Economy, minute: number, globalRisk: number): DomesticState {
+export function advanceDomestic(
+  e: Economy,
+  minute: number,
+  globalRisk: number,
+  fiscalAdjustment = 0,
+  crisis?: CrisisEffect,
+): DomesticState {
   const d = e.domestic,
     m = e.macro;
   const prior = pressurePriors(e);
@@ -88,7 +94,7 @@ export function advanceDomestic(e: Economy, minute: number, globalRisk: number):
     240,
   );
   const bankStress = lag(
-    d.bankStress,
+    clamp(d.bankStress + (crisis?.bank ?? 0), 3, 95),
     clamp(
       prior.bank +
         0.35 * (householdStress - prior.household) +
@@ -132,7 +138,7 @@ export function advanceDomestic(e: Economy, minute: number, globalRisk: number):
     240,
   );
   const creditGrowth = lag(
-    d.creditGrowth,
+    clamp(d.creditGrowth + (crisis?.credit ?? 0), -15, 90),
     clamp(
       e.inflation + e.growth - 0.6 * (realLoan - m.neutralRealRate) - 0.05 * (bankStress - 15),
       -15,
@@ -176,6 +182,7 @@ export function advanceDomestic(e: Economy, minute: number, globalRisk: number):
     d.fiscalBalanceGDP,
     clamp(
       -3 +
+        fiscalAdjustment +
         0.4 * (e.growth - m.potentialGrowth) -
         0.015 * Math.max(0, d.governmentDebtGDP - 60) -
         0.07 * Math.max(0, lendingRate - 5),
@@ -186,7 +193,9 @@ export function advanceDomestic(e: Economy, minute: number, globalRisk: number):
   );
   const annualNominal = Math.max(-0.2, (e.growth + e.inflation) / 100);
   const governmentDebtGDP = clamp(
-    d.governmentDebtGDP + (-fiscalBalanceGDP - annualNominal * d.governmentDebtGDP) / (365 * 24),
+    d.governmentDebtGDP +
+      (crisis?.debt ?? 0) +
+      (-fiscalBalanceGDP - annualNominal * d.governmentDebtGDP) / (365 * 24),
     0,
     350,
   );
@@ -202,7 +211,7 @@ export function advanceDomestic(e: Economy, minute: number, globalRisk: number):
     720,
   );
   const reserveBuffer = lag(
-    d.reserveBuffer,
+    clamp(d.reserveBuffer + (crisis?.reserve ?? 0), 25, 140),
     clamp(100 + currentAccountGDP - 8 * Math.max(0, -m.capitalFlowIndex) - 5 * globalRisk, 25, 140),
     240,
   );

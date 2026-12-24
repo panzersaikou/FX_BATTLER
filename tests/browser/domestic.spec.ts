@@ -6,7 +6,7 @@ test('30-economy world exposes internal feedback, source audit and all currency 
   await page.setViewportSize({ width: 1440, height: 1100 });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('/');
+  await page.goto('/#sandbox');
   await expect(page.getByText('30 种货币')).toBeVisible();
   await page.getByRole('button', { name: '经济体', exact: true }).click();
   await expect(page.locator('.economy-card')).toHaveCount(30);
@@ -53,7 +53,7 @@ test('30-economy world exposes internal feedback, source audit and all currency 
 
 test('expanded economy panels stay usable on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto('/#sandbox');
   await page.getByRole('button', { name: '经济体', exact: true }).click();
   await page.getByRole('combobox', { name: '观察经济体' }).selectOption('INR');
   await expect(page.getByRole('heading', { name: '印度 · 内部经济' })).toBeVisible();

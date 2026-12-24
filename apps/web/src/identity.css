@@ -1,0 +1,386 @@
+/* The trading terminal stays neutral. Character art lives in the identity picker. */
+.trader-face {
+  display: inline-grid;
+  place-items: center;
+  aspect-ratio: 1;
+  flex: none;
+  width: 28px;
+  border-radius: 50%;
+  background: var(--raised) url('./assets/traders.webp') no-repeat 0 50% / 300% 100%;
+}
+.face-sora {
+  background-position: 50% 50%;
+}
+.face-kei {
+  background-position: 100% 50%;
+}
+.face-self {
+  background: var(--raised);
+  color: var(--secondary);
+}
+.identity-trigger,
+.face-stack,
+.identity-picker header,
+.identity-picker footer,
+.identity-self,
+.identity-diary div,
+.ticket-memo,
+.note-author {
+  display: flex;
+  align-items: center;
+}
+.identity-trigger {
+  gap: 8px;
+  height: 36px;
+  padding: 0 2px;
+  color: var(--secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.identity-trigger:hover {
+  color: white;
+}
+.identity-trigger > svg {
+  color: var(--muted);
+  margin-left: -4px;
+}
+.face-stack .trader-face {
+  width: 27px;
+  border: 2px solid var(--bg);
+}
+.face-stack .trader-face + .trader-face {
+  margin-left: -9px;
+}
+.identity-picker {
+  width: min(628px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  color: var(--text);
+  background: #151a22;
+  border: 1px solid #344051;
+  border-radius: 10px;
+  box-shadow: 0 22px 80px #0008;
+  overscroll-behavior: contain;
+  --inner: 22px;
+}
+.identity-picker::backdrop {
+  background: #060910bd;
+  backdrop-filter: blur(4px);
+}
+body:has(.identity-picker[open]) {
+  overflow: hidden;
+}
+.identity-picker header,
+.identity-picker footer {
+  justify-content: space-between;
+}
+.identity-picker header {
+  padding: 16px var(--inner) 12px;
+}
+.identity-picker h2 {
+  font-size: 18px;
+}
+.identity-picker header button {
+  color: var(--muted);
+  height: 32px;
+  width: 32px;
+  display: grid;
+  place-items: center;
+  margin-right: -6px;
+}
+.identity-picker header button:hover {
+  color: var(--text);
+}
+.identity-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 var(--inner);
+}
+.identity-options button {
+  position: relative;
+  padding: 0;
+  background: #1b222c;
+  overflow: hidden;
+  text-align: left;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.identity-options button:hover {
+  border-color: #647d9d;
+}
+.identity-options button[aria-pressed='true'] {
+  border-color: var(--blue);
+  background: #1e3049;
+  box-shadow: 0 0 0 1px var(--blue);
+}
+.identity-options .identity-self {
+  grid-column: 1/-1;
+  padding: 8px 13px;
+  gap: 10px;
+}
+.identity-self span:not(.trader-face) {
+  color: var(--secondary);
+  font-size: 12px;
+}
+.identity-self > svg {
+  margin-left: auto;
+  color: var(--blue);
+}
+.identity-card .trader-face {
+  display: block;
+  width: 100%;
+  border-radius: 0;
+}
+.identity-card strong,
+.identity-card small {
+  display: block;
+  padding: 0 12px;
+}
+.identity-card strong {
+  font-size: 16px;
+  margin: 10px 0 3px;
+}
+.identity-card small {
+  font-size: 12px;
+  margin: 0 0 12px;
+  color: var(--secondary);
+}
+.identity-card i {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 22px;
+  height: 22px;
+  color: #0f1b2a;
+  display: grid;
+  place-items: center;
+  background: #bed7ff;
+  box-shadow: 0 2px 8px #0004;
+  border-radius: 50%;
+}
+.identity-diary {
+  margin: 18px var(--inner);
+}
+.identity-diary p {
+  font-size: 14px;
+  line-height: 1.75;
+  min-height: 3.5em;
+  color: #e1e7f0;
+}
+.identity-diary div {
+  gap: 16px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.identity-diary b {
+  font: 13px var(--numerals);
+  color: var(--blue);
+}
+.identity-picker footer {
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  padding: 16px var(--inner) 18px;
+}
+.identity-picker footer p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.identity-picker .primary-button {
+  padding: 11px 20px;
+  white-space: nowrap;
+  background: #97bfff;
+  color: #0e1827;
+  font-weight: 600;
+  border-radius: 5px;
+}
+.identity-picker .primary-button:hover {
+  background: #bbd5ff;
+}
+.ticket-memo {
+  margin-top: 8px;
+  padding: 0 9px;
+  gap: 7px;
+  height: 33px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.ticket-memo input {
+  background: none;
+  color: var(--text);
+  border: none;
+  padding: 0;
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+  outline: none;
+}
+.ticket-memo:focus-within {
+  border-color: var(--blue);
+}
+.ticket-memo input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.ticket-memo > span {
+  font-size: 11px;
+}
+.entry-note {
+  display: block;
+  color: var(--secondary);
+  margin-top: 5px;
+  font:
+    12px/1.5 system-ui,
+    sans-serif;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 16em;
+}
+.note-author {
+  gap: 5px;
+  font-size: 11px;
+  color: var(--blue);
+}
+.note-author .trader-face {
+  width: 18px;
+}
+.note-author .trader-face svg {
+  width: 12px;
+}
+.entry-note > [dir] {
+  display: block;
+  margin-top: 3px;
+}
+.full-note {
+  max-width: 22em;
+}
+@media (min-width: 971px) and (max-height: 810px) {
+  .ticket-memo {
+    height: 28px;
+    margin-top: 6px;
+  }
+}
+@media (min-width: 971px) and (max-width: 1170px) {
+  .topbar {
+    gap: 14px;
+  }
+  .topbar-right {
+    gap: 4px;
+  }
+  .side-navigation {
+    gap: 13px;
+  }
+  .identity-trigger .face-stack {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .identity-trigger {
+    margin-right: 4px;
+    gap: 5px;
+  }
+  .identity-trigger > svg {
+    display: none;
+  }
+  .identity-trigger .face-stack {
+    display: none;
+  }
+  .identity-trigger > .trader-face {
+    width: 23px;
+  }
+  .entry-note {
+    max-width: 100%;
+  }
+}
+@media (max-width: 550px) {
+  .identity-picker {
+    --inner: 13px;
+  }
+  .identity-picker header {
+    padding-top: 9px;
+    padding-bottom: 7px;
+  }
+  .identity-picker h2 {
+    font-size: 16px;
+  }
+  .identity-options {
+    gap: 7px;
+  }
+  .identity-card strong,
+  .identity-card small {
+    padding: 0 5px;
+  }
+  .identity-card strong {
+    font-size: 14px;
+    margin: 7px 0 2px;
+  }
+  .identity-card small {
+    font-size: 10px;
+    margin: 0 0 8px;
+  }
+  .identity-card i {
+    top: 4px;
+    right: 4px;
+    width: 18px;
+    height: 18px;
+  }
+  .identity-diary {
+    margin-block: 12px;
+  }
+  .identity-diary p {
+    font-size: 13px;
+    min-height: 5.25em;
+  }
+  .identity-diary div {
+    justify-content: space-between;
+    gap: 3px;
+  }
+  .identity-diary b {
+    font-size: 12px;
+  }
+  .identity-picker footer {
+    flex-direction: column;
+    padding-block: 12px;
+  }
+  .identity-picker footer p {
+    font-size: 11px;
+  }
+  .identity-picker footer br {
+    display: none;
+  }
+  .identity-picker .primary-button {
+    width: 100%;
+    justify-content: center;
+  }
+  .identity-trigger {
+    font-size: 11px;
+    color: var(--blue);
+  }
+  .identity-trigger > .trader-face + .identity-name {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  .app-shell:not(.playing-story) .topbar .wordmark svg {
+    display: none;
+  }
+  .app-shell:not(.playing-story) .topbar .wordmark {
+    font-size: 12px;
+  }
+  .app-shell:not(.playing-story) .topbar .new-session {
+    padding-inline: 4px;
+  }
+  .app-shell:not(.playing-story) .topbar .side-help {
+    padding: 4px;
+  }
+  .identity-card small {
+    min-height: 2.8em;
+  }
+}

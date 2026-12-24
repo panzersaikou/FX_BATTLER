@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Snapshot, Pair } from '@fx/contracts';
+import { entryPrice, lifeProfiles, tradingFeeRate, type Snapshot, type Pair } from '@fx/contracts';
+import { startingUnits } from '../lib/story';
 import { price, money } from '../lib/format';
 
 type Destination = 'terminal' | 'economies' | 'events' | 'history';
@@ -49,7 +50,11 @@ export function LearningTour({
   useEffect(() => {
     if (!active) return;
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) setActive(false);
+      if (
+        e.key === 'Escape' &&
+        !document.querySelector('[aria-modal="true"]:not(dialog), dialog[open]')
+      )
+        setActive(false);
     };
     document.addEventListener('keydown', escape);
     const target = document.querySelector(lessons[step].target);
@@ -59,23 +64,27 @@ export function LearningTour({
       document.removeEventListener('keydown', escape);
     };
   }, [active, step, setActive]);
-  if (!active)
-    return (
-      <div className="learning-invite">
-        <div>
-          <strong>第一次接触外汇？</strong>
-          <span>用 7 步认识这个页面，完成一次虚拟开仓与平仓。</span>
-        </div>
-        <button onClick={() => setActive(true)}>开始新手教程 →</button>
-      </div>
-    );
+  if (!active) return null;
   const q = s.quotes.find((q) => q.pair === pair)!;
   const [base, quote] = pair.split('/');
   const baseEconomy = s.economies.find((e) => e.currency === base)!;
+  // Use the ticket's suggested lot for this mode. Margin is denominated in USD
+  // even when neither leg of the selected pair is USD.
+  const units = s.life
+    ? lifeProfiles[s.life.role].units
+    : s.story
+      ? startingUnits[s.story.role]
+      : 1000;
+  const quantity = units.toLocaleString('en-US');
+  const exposure = baseEconomy.usdValue * units;
+  const entryLoss = (exposure * (entryPrice(q, 'buy') - q.bid)) / q.mid;
+  const affordable = exposure + exposure * tradingFeeRate + entryLoss <= s.account.freeMargin;
   const opened = s.account.fills.find((f) => !oldFills.current.has(f.id) && f.action === 'open');
   const closed =
     opened &&
-    s.account.fills.some((f) => f.positionId === opened.positionId && f.action !== 'open');
+    s.account.fills.some(
+      (f) => f.positionId === opened.positionId && f.action !== 'open' && !f.remainingUnits,
+    );
   const lesson = lessons[step];
   const go = (next: number) => {
     setStep(next);
@@ -106,7 +115,7 @@ export function LearningTour({
     <>
       <section ref={panel} className="panel learning-panel" aria-label="新手教程">
         <div className="context-heading">
-          <span className="eyebrow">LEARN BY DOING · {step + 1} / 7</span>
+          <span className="eyebrow">新手教程 · {step + 1} / 7</span>
           <button onClick={() => setActive(false)} aria-label="退出新手教程">
             退出 ×
           </button>
@@ -164,16 +173,17 @@ export function LearningTour({
         {step === 2 && (
           <>
             <p>
-              例如买 1,000 {base}，当前名义敞口约 ${money(baseEconomy.usdValue * 1000)}。1×
-              杠杆占用约同额保证金；10×
-              占用约十分之一。固定交易数量时，杠杆不会再次放大同一笔仓位的盈亏。
+              以 {pair} 为例，买入 {quantity} {base} 的名义敞口约为 ${money(exposure)}。 选择 1×
+              需要约 ${money(exposure)} 保证金，换成 10× 只需约 ${money(exposure / 10)}
+              。交易数量相同时，杠杆不会改变这笔仓位的盈亏。
             </p>
             <p>
-              余额是已结算资金；净值 = 余额 + 浮动盈亏；可用保证金 = 净值 − 已用保证金。保证金水平 =
-              净值 ÷ 已用保证金，低于 50% 时系统会强平。新手可先用 1× 和 1,000 单位。
+              净值 = 余额 + 浮动盈亏。可用保证金 = 净值 − 已用保证金。保证金水平 = 净值 ÷
+              已用保证金，低于 50% 时系统会强平。
+              {s.life && '生活费和交易资金分开记账，转入或转出的本金不计入交易盈亏。'}
             </p>
             {quiz(
-              '同样 1,000 单位，从 1× 换成 10× 会怎样？',
+              '同样 ' + quantity + ' 单位，从 1× 换成 10× 会怎样？',
               '占用更少保证金',
               '同一价格变化的盈亏再乘 10',
               '数量决定敞口；杠杆决定保证金。用释放的保证金继续加仓才会增大总敞口。',
@@ -182,10 +192,25 @@ export function LearningTour({
         )}
         {step === 3 && (
           <>
-            <p>
-              定位右侧「交易指令」，设置 <b>1,000 单位、1×</b>
-              ，再亲手点击「买入做多」。这是当前虚拟账户的真实操作，会留下交易记录；教程不会自动交易或重置你的游戏。也可以跳过本步。
-            </p>
+            {!opened && (
+              <p>
+                {s.story?.status === 'finished' ? (
+                  '本局已经收盘，可跳过练习，前往「交易复盘」查看结算。'
+                ) : s.story?.status === 'choice' ? (
+                  '请先答复来电，再继续开仓练习。'
+                ) : !affordable ? (
+                  <>
+                    按 1× 买入 {quantity} {base} 的可用保证金不足。可以跳过这一步，继续观察行情。
+                  </>
+                ) : (
+                  <>
+                    在「下单」面板选择「市价单」和「做多 / 买入」，设置 <b>{quantity} 单位、1×</b>
+                    。核对预计往返成本后，点击「买入做多 {base}
+                    」。本局会保留这笔交易，也可以跳过练习。
+                  </>
+                )}
+              </p>
+            )}
             <p>
               买入按 ASK，平仓按
               BID，卖出相反。两者的差就是点差；另外还有手续费与滑点。因此即使暂停行情，刚开仓也通常显示小额亏损。
@@ -211,7 +236,7 @@ export function LearningTour({
               {closed
                 ? '练习交易已平仓，可以去成交记录复盘。'
                 : opened
-                  ? '练习仓位尚未平仓；如果已被强平，也会计入本步。'
+                  ? '练习仓位尚未平仓；自动平仓也会计入本步。'
                   : '尚未记录教程中的开仓；可返回上一步，也可跳过。'}
             </div>
           </>
@@ -219,11 +244,14 @@ export function LearningTour({
         {step === 5 && (
           <>
             <p>
-              开局就有几条模拟背景。开始后，每 3
-              个游戏小时有一份经济观察，另有随机突发事件。展开事件能看到市场预期、公布结果和传导链；高于预期的增长与高于预期的通胀，影响路径并不相同。
+              {s.story
+                ? '剧情快讯在 09:00、10:00、12:00 和 14:00 发布。11:00 和 13:00 有来电，答复后才能继续推进。'
+                : '开局有几条模拟背景。此后每 3 个游戏小时安排一份经济观察，另有随机突发事件。'}
+              展开事件能看到市场预期、公布结果和传导链。高于预期的增长与高于预期的通胀，影响路径并不相同。
             </p>
             <p>
-              「经济体」能查看内部状态、贸易联系和数据来源；「世界导演」可排程人工建议。你主动安排的情景会标注来源，不是不可预测的市场新闻。
+              在「经济体」查看内部状态、贸易联系和数据来源。
+              {!s.story && '在「情景设置」可安排模拟事件，手动安排的情景会标明来源。'}
             </p>
             {quiz(
               '一个利好标题能保证汇率上涨吗？',
@@ -236,12 +264,12 @@ export function LearningTour({
         {step === 6 && (
           <>
             <p>
-              这里的两年档案保存现实日频参考汇率；交易终端的 K
-              线是本局合成行情。缺失币种不会用假曲线补齐。你可以选择货币对并下载日频 CSV。
+              这里保存两年的日频参考汇率。新局用其中 18 种货币的历史收益估计波动和相关性。交易终端的
+              K 线是本局合成行情。缺失币种不会用假曲线补齐。你可以选择货币对并下载日频 CSV。
             </p>
             <p>
               经济统计目前以 2023
-              年为共同基准，之后由模型演化。压力指数与政策利率包含假设；「现实基准与扰动」能逐项查证。当前支持市价开平仓，止盈止损、挂单和隔夜费用还未实现。
+              年为共同基准，之后由模型演化。压力指数与政策利率包含假设；「现实基准与扰动」能逐项查证。支持市价单、限价挂单、部分平仓和追踪止损。可通过「游戏存档」保存本局。
             </p>
           </>
         )}
