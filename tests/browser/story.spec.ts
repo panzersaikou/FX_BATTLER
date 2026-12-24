@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { harborShift } from './story';
 
-test('v1.0 default shift restores calls and final results, settles trades and records the S run', async ({
+test('opt-in story from the trading terminal restores calls and final results, settles trades and records the S run', async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -9,6 +9,9 @@ test('v1.0 default shift restores calls and final results, settles trades and re
   page.on('pageerror', (err) => errors.push(err.message));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
+  await page.getByRole('button', { name: '新的一局', exact: true }).click();
+  await page.getByRole('button', { name: '改玩「收盘之前」剧情模式 →', exact: true }).click();
+  await expect(page.getByRole('button', { name: '继续当前游戏' })).toBeVisible();
   await harborShift(page);
   expect(errors).toEqual([]);
 });
@@ -18,7 +21,7 @@ test('mobile challenge import preserves leading zeros and applies the selected m
 }) => {
   test.setTimeout(60000);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto('/#story');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const guide = page.getByRole('checkbox', { name: '新手引导' });
   await page.getByRole('button', { name: /能源寒潮/ }).click();

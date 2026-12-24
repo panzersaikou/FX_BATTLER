@@ -1,4 +1,5 @@
 import { newId } from '../lib/id';
+import { EntryNote } from './Identity';
 import { useRef, useState } from 'react';
 import type { AccountView, ValuedPosition } from '@fx/contracts';
 import { money, price, day, clock } from '../lib/format';
@@ -152,6 +153,7 @@ export function LimitOrders({
               <td>
                 <b>{o.pair}</b>{' '}
                 <span className={'side-badge ' + o.side}>{o.side === 'buy' ? '买入' : '卖出'}</span>
+                <EntryNote order={o} />
               </td>
               <td>
                 <span

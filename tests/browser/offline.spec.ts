@@ -1,8 +1,9 @@
+import { normalTrade } from './normalTrade';
 import { harborShift } from './story';
 import { crisisResponse } from './v08';
 import { internationalTrade } from './v07';
 import { advancedTrade } from './v06';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 test('standalone HTML works with networking disabled and no server', async ({ page, context }) => {
@@ -22,7 +23,7 @@ test('standalone HTML works with networking disabled and no server', async ({ pa
       : route.abort(),
   );
   await page.goto(documentUrl + '#sandbox');
-  await expect(page.getByText('离线交互预览', { exact: true })).toBeVisible();
+  await expect(page.getByText('离线模拟', { exact: true })).toBeVisible();
   await expect(
     page
       .getByRole('region', { name: 'Agent 模式', exact: true })
@@ -140,12 +141,8 @@ test('v0.8 financial crisis uses only the standalone document', async ({ page, c
   expect(unexpected).toEqual([]);
 });
 
-test('v1.0 entire story plays offline and the unanswered call survives an offline reload', async ({
-  page,
-  context,
-}) => {
-  test.setTimeout(120000);
-  await context.setOffline(true);
+async function isolatedDocument(page: Page, hash: '' | '#story', run: () => Promise<void>) {
+  await page.context().setOffline(true);
   const url = 'http://127.0.0.1:4179/fx-battler-preview.html';
   const html = await readFile('artifacts/fx-battler-preview.html', 'utf8');
   const unexpected: string[] = [];
@@ -157,7 +154,21 @@ test('v1.0 entire story plays offline and the unanswered call survives an offlin
     return route.abort();
   });
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto(url);
-  await harborShift(page, true);
+  await page.goto(url + hash);
+  await run();
   expect(unexpected).toEqual([]);
+}
+
+test('v1.0 entire story plays offline and the unanswered call survives an offline reload', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await isolatedDocument(page, '#story', () => harborShift(page, true));
+});
+
+test('offline opens directly in the terminal and preserves the original trader and note', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await isolatedDocument(page, '', () => normalTrade(page));
 });

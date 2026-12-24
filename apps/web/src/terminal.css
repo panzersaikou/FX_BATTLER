@@ -1196,3 +1196,45 @@
     font-size: 11px;
   }
 }
+
+.comparison-toggle {
+  font-size: 11px;
+  color: var(--secondary);
+  padding: 0 0 0 3px;
+}
+.comparison-toggle:hover,
+.comparison-toggle span {
+  color: var(--blue);
+}
+.watch-label {
+  grid-template-columns: auto minmax(0, 1fr) 66px;
+}
+@media (min-width: 971px) {
+  .app-shell:not(.playing-story) .ticket-sizing {
+    display: grid;
+    grid-template-columns: minmax(94px, 1fr) minmax(132px, 1.35fr);
+    gap: 10px;
+  }
+  .ticket-sizing > div {
+    min-width: 0;
+  }
+  .ticket-sizing .number-field span {
+    display: none;
+  }
+  .ticket-sizing .leverage-options {
+    gap: 3px;
+  }
+  .ticket-sizing .leverage-options button {
+    padding: 0;
+    height: 34px;
+  }
+}
+@media (max-width: 740px) {
+  .review-panel td:nth-child(2):has(.entry-note) {
+    grid-column: 1/-1;
+    padding-top: 0;
+  }
+  .review-panel td:nth-child(2) .entry-note {
+    padding-top: 3px;
+  }
+}

@@ -17,6 +17,7 @@ const result = await build({
   },
   build: {
     write: false,
+    assetsInlineLimit: () => true,
     modulePreload: false,
     cssCodeSplit: false,
     rollupOptions: { input: `${root}/preview.html`, output: { inlineDynamicImports: true } },
@@ -27,6 +28,8 @@ const htmlAsset = output.find((item) => item.type === 'asset' && item.fileName.e
 const script = output.find((item) => item.type === 'chunk');
 const css = output.find((item) => item.type === 'asset' && item.fileName.endsWith('.css'));
 if (!htmlAsset || !script || !css) throw new Error('Missing preview build output');
+if (output.some((item) => item.type === 'asset' && item !== css && item !== htmlAsset))
+  throw new Error('Offline preview must embed all static assets');
 if (script.imports.length || script.dynamicImports.length)
   throw new Error('Preview must be self-contained');
 let html = String(htmlAsset.source);

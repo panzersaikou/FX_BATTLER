@@ -46,7 +46,7 @@ async function request<T>(
 }
 export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
   const [home, setHome] = useState(
-    () => location.hash !== '#sandbox' && (import.meta.env.MODE === 'offline' || !sessionKey()),
+    () => location.hash === '#story' && (import.meta.env.MODE === 'offline' || !sessionKey()),
   );
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [baselineStatus, setBaselineStatus] = useState<BaselineStatus | null>(null),
@@ -85,7 +85,7 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
       const status = await request<BaselineStatus>('/api/baseline');
       if (mounted.current) setBaselineStatus(status);
       const saved = import.meta.env.MODE === 'offline' ? null : sessionKey();
-      if (!saved && location.hash !== '#sandbox') {
+      if (!saved && location.hash === '#story') {
         setHome(true);
         return;
       }
@@ -98,7 +98,7 @@ export function useSession(pair: Pair, onPairChange?: (pair: Pair) => void) {
         } catch (error) {
           if (!(error instanceof RequestError) || error.status !== 404) throw error;
           sessionKey(null);
-          if (location.hash !== '#sandbox') {
+          if (location.hash === '#story') {
             setHome(true);
             return;
           }

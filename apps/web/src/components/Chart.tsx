@@ -7,12 +7,16 @@ export function MarketChart({
   candles,
   position,
   quote: q,
+  comparison,
+  changeBasis,
   pair,
   loading,
 }: {
   position?: Position;
   candles: Candle[];
   quote: Quote;
+  comparison: string;
+  changeBasis?: () => void;
   pair: Pair;
   loading: boolean;
 }) {
@@ -110,8 +114,21 @@ export function MarketChart({
               Math.abs(q.changePct) < 0.005 ? 'muted' : q.changePct > 0 ? 'positive' : 'negative'
             }
           >
-            {signed(q.changePct)}% <span className="muted">本局</span>
+            {signed(q.changePct)}%{' '}
           </span>
+          {changeBasis ? (
+            <button
+              className="comparison-toggle"
+              onClick={changeBasis}
+              title="切换涨跌基准。按最近五分钟刻度向前一小时，或按本局开盘价。"
+              aria-label="切换涨跌基准"
+            >
+              {comparison}
+              <span aria-hidden="true"> ⇄</span>
+            </button>
+          ) : (
+            <span className="muted">{comparison}</span>
+          )}
         </div>
       </div>
       <div className="chart-tools">

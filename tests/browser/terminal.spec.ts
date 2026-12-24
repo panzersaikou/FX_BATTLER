@@ -1,4 +1,17 @@
 import { test, expect } from '@playwright/test';
+import { normalTrade } from './normalTrade';
+
+test('the default terminal runs freely and preserves the original trader and note', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await normalTrade(page);
+  expect(errors).toEqual([]);
+});
 
 test('desktop: trade, close, advance reports, explore and reset', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1100 });

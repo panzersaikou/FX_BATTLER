@@ -23,6 +23,7 @@ export function Launch({
   error,
   previous,
   active,
+  confirmReplace,
   saves,
   play,
   resume,
@@ -33,6 +34,7 @@ export function Launch({
   error: string;
   previous?: StoryConfig;
   active: boolean;
+  confirmReplace: boolean;
   saves: ReactNode;
   play: (s?: StoryConfig) => Promise<boolean>;
   resume: () => void;
@@ -51,7 +53,7 @@ export function Launch({
     .flatMap((setting) => roles.map((role) => ({ setting, role, code: '' })))
     .filter((x) => best(x)).length;
   const go = (sandbox = false) => {
-    if (active) show(sandbox ? 'sandbox' : 'story');
+    if (active && confirmReplace) show(sandbox ? 'sandbox' : 'story');
     else void play(sandbox ? undefined : game);
   };
   return (
@@ -210,7 +212,7 @@ export function Launch({
       )}
       <div className="launch-notes">
         <span>虚拟资金 · 模拟行情 · 单人剧情</span>
-        <span>{import.meta.env.MODE === 'offline' ? '离线版 · ' : ''}V 1.0</span>
+        <span>{import.meta.env.MODE === 'offline' ? '离线版 · ' : ''}V 1.0.1</span>
       </div>
       {mode && (
         <StoryDialog

@@ -1,7 +1,8 @@
 import { startingUnits } from '../lib/story';
+import { identities, type Trader } from '../lib/traders';
 import { newId } from '../lib/id';
 import { useState } from 'react';
-import { Info } from 'lucide-react';
+import { Info, NotebookPen } from 'lucide-react';
 import { ProtectionControl } from './ProtectionControl';
 import {
   protectionError,
@@ -20,12 +21,14 @@ const estimateUsd = (value: number) => (value > 0 && value < 0.005 ? '<$0.01' : 
 const noProtection: Protection = { takeProfit: null, stopLoss: null, trailingStopPct: null };
 export function OrderTicket({
   snapshot,
+  trader,
   guided,
   pair,
   busy,
   onOrder,
 }: {
   snapshot: Snapshot;
+  trader: Trader;
   guided: boolean;
   pair: Pair;
   busy: boolean;
@@ -39,6 +42,8 @@ export function OrderTicket({
   const [levels, setLevels] = useState(noProtection);
   const [limitMode, setLimitMode] = useState(false);
   const [limit, setLimit] = useState('');
+  const [notes, setNotes] = useState<Partial<Record<Trader, string>>>({});
+  const note = notes[trader] ?? '';
   const quotePrice = (side: 'buy' | 'sell') => (side === 'buy' ? q.ask : q.bid);
   function defaultLimit(side: 'buy' | 'sell') {
     return price(quotePrice(side) * (side === 'buy' ? 0.999 : 1.001), pair);
@@ -120,42 +125,54 @@ export function OrderTicket({
               leverage,
               ...levels,
               limitPrice,
+              ...(!snapshot.story && (trader !== 'self' || note.trim())
+                ? { trader, note: note.trim() || undefined }
+                : {}),
             });
-            if (ok) setLevels(noProtection);
+            if (ok) {
+              setLevels(noProtection);
+              setNotes((prev) => ({ ...prev, [trader]: '' }));
+            }
           }
         }}
       >
-        <label className="field-label" htmlFor="order-units">
-          交易数量 <span>{pair.split('/')[0]}</span>
-        </label>
-        <div className="number-field">
-          <input
-            id="order-units"
-            type="number"
-            min="100"
-            max="100000"
-            step="1"
-            value={units}
-            onChange={(e) => setUnits(e.target.value)}
-            required
-          />
-          <span>单位</span>
-        </div>
-        <div className="field-label">
-          杠杆倍数 <span>最高 20×</span>
-        </div>
-        <div className="leverage-options">
-          {([1, 5, 10, 20] as const).map((n) => (
-            <button
-              type="button"
-              key={n}
-              aria-pressed={leverage === n}
-              className={leverage === n ? 'selected' : ''}
-              onClick={() => setLeverage(n)}
-            >
-              {n}×
-            </button>
-          ))}
+        <div className="ticket-sizing">
+          <div>
+            <label className="field-label" htmlFor="order-units">
+              交易数量 <span>{pair.split('/')[0]}</span>
+            </label>
+            <div className="number-field">
+              <input
+                id="order-units"
+                type="number"
+                min="100"
+                max="100000"
+                step="1"
+                value={units}
+                onChange={(e) => setUnits(e.target.value)}
+                required
+              />
+              <span>单位</span>
+            </div>
+          </div>
+          <div>
+            <div className="field-label">
+              杠杆倍数 <span>最高 20×</span>
+            </div>
+            <div className="leverage-options">
+              {([1, 5, 10, 20] as const).map((n) => (
+                <button
+                  type="button"
+                  key={n}
+                  aria-pressed={leverage === n}
+                  className={leverage === n ? 'selected' : ''}
+                  onClick={() => setLeverage(n)}
+                >
+                  {n}×
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
         <div className="order-protection">
           {limitMode && (
@@ -207,6 +224,30 @@ export function OrderTicket({
             </p>
           )}
         </div>
+        {!snapshot.story && (
+          <label className="ticket-memo">
+            <NotebookPen size={14} aria-hidden="true" />
+            <input
+              aria-label="交易笔记"
+              title="交易笔记（选填，最多 120 字）。随委托保存，平仓后可在交易复盘查看。"
+              placeholder={
+                trader === 'rin' && !pair.includes('JPY')
+                  ? '还有哪些报价能验证我的想法？'
+                  : identities[trader].prompt
+              }
+              maxLength={120}
+              value={note}
+              disabled={busy}
+              autoComplete="off"
+              onKeyDown={(event) => {
+                // Finishing a sentence or accepting an IME suggestion must never place an order.
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+              }}
+              onChange={(event) => setNotes({ ...notes, [trader]: event.currentTarget.value })}
+            />
+            <span>{note ? note.length + '/120' : '选填'}</span>
+          </label>
+        )}
         <dl className="order-summary">
           <div>
             <dt>名义敞口（约）</dt>

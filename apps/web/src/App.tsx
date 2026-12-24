@@ -18,6 +18,9 @@ import {
   X,
 } from 'lucide-react';
 import { Launch } from './components/Launch';
+import { IdentityPicker, EntryNote } from './components/Identity';
+import { preferredTrader, rememberTrader, watchPairs } from './lib/traders';
+import { compareQuote } from './lib/compareQuote';
 import { StoryReplay } from './components/StoryReplay';
 import { StoryPlay, StoryLog } from './components/StoryPlay';
 import { guided } from './lib/story';
@@ -43,20 +46,6 @@ import { LearningTour } from './components/LearningTour';
 import { useSession } from './lib/useSession';
 import { clock, day, money, price, signed } from './lib/format';
 
-const favorites: Pair[] = [
-  'EUR/USD',
-  'GBP/USD',
-  'USD/JPY',
-  'AUD/USD',
-  'USD/CHF',
-  'USD/CAD',
-  'EUR/JPY',
-  'USD/MXN',
-  'USD/CNY',
-  'USD/INR',
-  'USD/BRL',
-  'USD/KRW',
-];
 const navItems = [
   { id: 'terminal', label: '交易终端' },
   { id: 'economies', label: '经济体' },
@@ -70,6 +59,8 @@ type View = (typeof navItems)[number]['id'];
 
 export default function App() {
   const [view, setView] = useState<View>('terminal'),
+    [trader, setTrader] = useState(preferredTrader),
+    [fromOpen, setFromOpen] = useState(false),
     [coach, setCoach] = useState(() => guided()),
     [pair, setPair] = useState<Pair>('EUR/USD'),
     [search, setSearch] = useState(''),
@@ -143,12 +134,17 @@ export default function App() {
             .replace('/', '')
             .includes(search.toLowerCase().replace(/[^a-z]/g, '')),
         )
-      : favorites.flatMap((p) => {
+      : watchPairs(s.story ? 'self' : trader, pair).flatMap((p) => {
           const q = s.quotes.find((q) => q.pair === p);
           return q ? [q] : [];
         })
     : [];
   const story = s?.story;
+  const anchor = fromOpen ? undefined : s?.quoteAnchor;
+  const comparison = anchor
+    ? '较' + (s && day(s.minute) !== day(anchor.minute) ? '昨' : '') + clock(anchor.minute)
+    : '本局';
+  const changeBasis = s?.quoteAnchor ? () => setFromOpen((value) => !value) : undefined;
   const locked = busy || !!(story && story.status !== 'playing');
   const toggleCoach = (value: boolean) => {
     guided(value);
@@ -209,6 +205,14 @@ export default function App() {
         error={error}
         previous={story}
         active={!!s && !story?.result}
+        confirmReplace={
+          !!s &&
+          (!!story ||
+            s.revision !== 0 ||
+            s.minute !== 0 ||
+            !!s.account.fills.length ||
+            !!s.account.limitOrders.length)
+        }
         saves={saves}
         play={start}
         resume={() => {
@@ -267,6 +271,15 @@ export default function App() {
               ))}
           </nav>
           <div className="topbar-right">
+            {!story && (
+              <IdentityPicker
+                trader={trader}
+                choose={(id) => {
+                  rememberTrader(id);
+                  setTrader(id);
+                }}
+              />
+            )}
             <button
               className="side-help"
               onClick={() => setModal('help')}
@@ -321,7 +334,7 @@ export default function App() {
               <div className="session-strip">
                 <div className="session-name">
                   <span className="simulation-label">
-                    {import.meta.env.MODE === 'offline' ? '离线交互预览' : '模拟交易'}
+                    {import.meta.env.MODE === 'offline' ? '离线模拟' : '模拟交易'}
                   </span>
                   <span className="sim-day">
                     <span>第 </span>
@@ -494,32 +507,34 @@ export default function App() {
                       <div className="watch-label">
                         <span>货币对</span>
                         <span>中间价</span>
-                        <span>本局涨跌</span>
+                        <span>{comparison}</span>
                       </div>
                       <div className="watch-items">
                         {watch.length ? (
-                          watch.map((item) => (
-                            <button
-                              key={item.pair}
-                              className={`watch-item ${pair === item.pair ? 'selected' : ''}`}
-                              aria-pressed={pair === item.pair}
-                              onClick={() => setPair(item.pair)}
-                            >
-                              <b>{item.pair}</b>
-                              <span>{price(item.mid, item.pair)}</span>
-                              <small
-                                className={
-                                  Math.abs(item.changePct) < 0.005
-                                    ? 'muted'
-                                    : item.changePct > 0
-                                      ? 'positive'
-                                      : 'negative'
-                                }
+                          watch
+                            .map((item) => compareQuote(item, anchor))
+                            .map((item) => (
+                              <button
+                                key={item.pair}
+                                className={`watch-item ${pair === item.pair ? 'selected' : ''}`}
+                                aria-pressed={pair === item.pair}
+                                onClick={() => setPair(item.pair)}
                               >
-                                {signed(item.changePct)}%
-                              </small>
-                            </button>
-                          ))
+                                <b>{item.pair}</b>
+                                <span>{price(item.mid, item.pair)}</span>
+                                <small
+                                  className={
+                                    Math.abs(item.changePct) < 0.005
+                                      ? 'muted'
+                                      : item.changePct > 0
+                                        ? 'positive'
+                                        : 'negative'
+                                  }
+                                >
+                                  {signed(item.changePct)}%
+                                </small>
+                              </button>
+                            ))
                         ) : (
                           <p className="search-empty">没有匹配的货币对</p>
                         )}
@@ -531,11 +546,14 @@ export default function App() {
                     <MarketChart
                       position={s.account.positions.find((p) => p.pair === pair)}
                       candles={s.candles}
-                      quote={q}
+                      quote={compareQuote(q, anchor)}
+                      comparison={comparison}
+                      changeBasis={changeBasis}
                       pair={pair}
                       loading={s.chartPair !== pair}
                     />
                     <OrderTicket
+                      trader={trader}
                       guided={!!(story && coach && !tutorial && story.status === 'playing')}
                       key={s.sessionId + pair}
                       snapshot={s}
@@ -701,6 +719,7 @@ export default function App() {
                                       <span className={`side-badge ${p.side}`}>
                                         {p.side === 'buy' ? '多' : '空'}
                                       </span>
+                                      <EntryNote order={p} />
                                     </td>
                                     <td>
                                       <ProtectionControl
@@ -765,6 +784,7 @@ export default function App() {
                                     </td>
                                     <td>
                                       <b>{f.pair}</b>
+                                      <EntryNote order={f} />
                                     </td>
                                     <td>
                                       {f.storyClose
@@ -910,7 +930,7 @@ export default function App() {
                 </span>
                 <span>
                   虚拟资金 ·{' '}
-                  {import.meta.env.MODE === 'offline' ? '刷新前请保存进度' : '非实时行情'} · V 1.0
+                  {import.meta.env.MODE === 'offline' ? '刷新前请保存进度' : '非实时行情'} · V 1.0.1
                 </span>
               </footer>
             </>
@@ -943,14 +963,12 @@ export default function App() {
             <span className="modal-icon">
               {modal === 'reset' ? <RotateCcw size={25} /> : <Globe2 size={25} />}
             </span>
-            <h2 id="modal-title">
-              {modal === 'reset' ? '开始一个新的世界？' : '你的外汇经济实验室'}
-            </h2>
+            <h2 id="modal-title">{modal === 'reset' ? '重新开始模拟交易？' : '外汇模拟交易'}</h2>
             {modal === 'reset' ? (
               <>
                 <p>
-                  新局创建成功后将替换当前持仓和交易记录。新的世界从 $10,000
-                  虚拟资金开始，市场起始暂停。
+                  新账户从 $10,000
+                  虚拟资金开始。确认后会替换当前持仓和交易记录，请先保存需要的进度。
                 </p>
                 <button className="text-button" disabled={busy} onClick={() => void menu()}>
                   改玩「收盘之前」剧情模式 →
@@ -1002,6 +1020,11 @@ export default function App() {
                     : '以 2023 年历史基准加受约束的扰动开局，不是当天真实汇率。'}
                 </p>
                 <ul>
+                  {!story && (
+                    <li>
+                      点「我的身份」调整自选排序和交易笔记的署名。笔记会跟随订单保存在持仓和复盘里。
+                    </li>
+                  )}
                   <li>
                     默认 1×：现实 1 秒等于游戏 1 秒。可以选择 5×、15×、60×、300×
                     加速，暂停期间不推进时间。

@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react';
+import { EntryNote } from './Identity';
 import { journalCsv, type Journal } from '../lib/journal';
 import { clock, day, price, signed } from '../lib/format';
 
@@ -77,6 +78,7 @@ export function Review({ journal }: { journal: Journal }) {
                     </td>
                     <td>
                       {entry.pair} {entry.side === 'buy' ? '多' : '空'}
+                      <EntryNote order={entry} review />
                     </td>
                     <td data-label="数量">{fill.units.toLocaleString()}</td>
                     <td>
