@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { storyConfigSchema, type StoryConfig, type StoryState } from './story';
+export * from './story';
 
 export const currencies = [
   'USD',
@@ -111,6 +113,7 @@ export const closeSchema = z.union([
 ]);
 export const saveSchema = z.object({ key: z.string().uuid() }).strict();
 export interface SaveInfo {
+  story?: StoryConfig;
   savedAt: number;
   minute: number;
   pair: Pair;
@@ -668,6 +671,7 @@ export interface ValuedPosition extends Position {
   mark: number;
 }
 export interface Fill {
+  storyClose?: boolean;
   id: string;
   positionId: string;
   pair: Pair;
@@ -734,6 +738,7 @@ export interface AgentProvider {
   ): Promise<AgentDecision>;
 }
 export interface Snapshot {
+  story?: StoryState;
   volatilityModel?: string;
   sessionId: string;
   revision: number;
@@ -769,8 +774,15 @@ export function expandSnapshot({ quoteVolatility, ...state }: CompactSnapshot): 
 }
 export type BaselineMode = 'historical' | 'demo' | 'reference';
 export const sessionCreateSchema = z
-  .object({ baseline: z.enum(['historical', 'demo', 'reference']).optional() })
-  .strict();
+  .object({
+    baseline: z.enum(['historical', 'demo', 'reference']).optional(),
+    story: storyConfigSchema.optional(),
+  })
+  .strict()
+  .refine(
+    ({ story, baseline }) => !story || !baseline || baseline === 'historical',
+    '剧情模式仅支持历史基准',
+  );
 export interface ReferenceQuote {
   currency: Exclude<Currency, 'USD'>;
   symbol: Pair;

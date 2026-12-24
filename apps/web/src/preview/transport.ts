@@ -11,6 +11,7 @@ import {
   protectionSchema,
   pairSchema,
   sessionCreateSchema,
+  storyActionSchema,
   suggestionSchema,
   agentControlSchema,
   type Pair,
@@ -40,11 +41,11 @@ globalThis.fetch = async (input, init) => {
         message: '离线版使用 2023 年历史基准与开局扰动，不访问外部行情。',
       });
     if (method === 'POST' && url.pathname === '/api/sessions') {
-      if (sessionCreateSchema.parse(body).baseline === 'reference')
-        return response({ error: '离线版仅支持历史基准。' }, 503);
-      const session = new Session(undefined, undefined, { offline: true });
+      const input = sessionCreateSchema.parse(body);
+      if (input.baseline === 'reference') return response({ error: '离线版仅支持历史基准。' }, 503);
+      const session = new Session(undefined, undefined, { offline: true, story: input.story });
       sessions.set(session.id, session);
-      return response(session.snapshot('EUR/USD'), 201);
+      return response(session.snapshot(session.initialPair), 201);
     }
     if (method === 'POST' && url.pathname === '/api/saves/load') {
       const game = await offlineSave(saveSchema.parse(body).key);
@@ -62,10 +63,12 @@ globalThis.fetch = async (input, init) => {
       });
       return new Response(null, { status: 204 });
     }
-    const pair = pairSchema.parse(url.searchParams.get('pair') ?? 'EUR/USD') as Pair;
+    const pair = pairSchema.parse(url.searchParams.get('pair') ?? session.initialPair) as Pair;
     if (!session.world.pairs.includes(pair)) throw new Error('本局不支持该货币对');
     return await session.exclusive(async () => {
-      if (method === 'POST' && parts[3] === 'control') {
+      if (method === 'POST' && parts[3] === 'story' && parts.length === 4) {
+        session.selectStory(storyActionSchema.parse(body));
+      } else if (method === 'POST' && parts[3] === 'control') {
         await session.control(controlSchema.parse(body));
       } else if (method === 'POST' && parts[3] === 'crisis' && parts.length === 4) {
         const input = crisisCommandSchema.parse(body);

@@ -16,6 +16,7 @@ import {
   protectionSchema,
   pairSchema,
   sessionCreateSchema,
+  storyActionSchema,
   suggestionSchema,
   agentControlSchema,
   type AgentProvider,
@@ -67,10 +68,8 @@ export function createApp(
     s.touched = Date.now();
     return s;
   };
-  const pair = (query: unknown) =>
-    z.object({ pair: pairSchema.default('EUR/USD') }).parse(query).pair as Pair;
   const sessionPair = (s: Session, query: unknown) => {
-    const p = pair(query);
+    const p = z.object({ pair: pairSchema.default(s.initialPair) }).parse(query).pair as Pair;
     if (!s.world.pairs.includes(p)) throw new SimulationError('本局不支持该货币对');
     return p;
   };
@@ -167,7 +166,8 @@ export function createApp(
     }
   });
   app.post('/api/sessions', async (req, reply) => {
-    const mode = sessionCreateSchema.parse(req.body ?? {}).baseline ?? baselineStatus.defaultMode;
+    const input = sessionCreateSchema.parse(req.body ?? {});
+    const mode = input.baseline ?? baselineStatus.defaultMode;
     const provider = mode !== 'reference' ? demo : options.baseline;
     if (!provider)
       throw new BaselineError(
@@ -185,13 +185,14 @@ export function createApp(
     try {
       const baseline = await provider.load();
       const s = new Session(undefined, baseline, {
+        story: input.story,
         externalProvider: options.agent?.provider,
         agentMode: options.agent?.defaultMode,
         agentMessage: options.agent?.message,
         agentDeadlineMs: options.agent?.deadlineMs,
       });
       sessions.set(s.id, s);
-      return reply.code(201).send(s.snapshot('EUR/USD'));
+      return reply.code(201).send(s.snapshot(s.initialPair));
     } finally {
       creating--;
     }
@@ -228,6 +229,15 @@ export function createApp(
       sessions.delete(s.id);
     });
     return reply.code(204).send();
+  });
+  app.post('/api/sessions/:id/story', async (req) => {
+    const s = get(req.params),
+      selected = sessionPair(s, req.query);
+    const input = storyActionSchema.parse(req.body);
+    return s.exclusive(() => {
+      s.selectStory(input);
+      return s.snapshot(selected);
+    });
   });
   app.post('/api/sessions/:id/control', async (req) => {
     const s = get(req.params);

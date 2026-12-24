@@ -1,6 +1,9 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   type Snapshot,
+  type StoryConfig,
+  type StoryAction,
+  storyConfigSchema,
   type CompactSnapshot,
   expandSnapshot,
   type TradeCommand,
@@ -48,8 +51,10 @@ import {
 } from '@fx/simulation';
 import { LocalScenarioProvider, validateDecision, AgentFailure } from '@fx/agents';
 import { AgentQueue } from './agent-queue';
+import { StoryRun, type StoryCheckpoint } from './story';
 
 export interface GameSave {
+  story?: StoryCheckpoint;
   version: 1;
   info: SaveInfo;
   world: Parameters<typeof restoreWorld>[0];
@@ -70,6 +75,10 @@ export class Session {
   readonly id = randomUUID();
   readonly world: World;
   readonly account = createAccount();
+  private readonly story?: StoryRun;
+  get initialPair(): Pair {
+    return this.story?.pair ?? 'EUR/USD';
+  }
   readonly openingBriefs: OpeningBrief[];
   readonly suggestions: EventSuggestion[] = [];
   running = false;
@@ -103,6 +112,7 @@ export class Session {
     private baseline: MarketBaseline = historicalBaseline(),
     options: {
       restore?: GameSave;
+      story?: StoryConfig;
       now?: () => number;
       seed?: number;
       externalProvider?: AgentProvider;
@@ -115,12 +125,27 @@ export class Session {
     const saved = options.restore && structuredClone(options.restore);
     if (saved && saved.version !== 1) throw new SimulationError('不支持此版本的存档');
     this.baseline = saved?.baseline ?? structuredClone(baseline);
+    const input = saved ? saved.story?.config : options.story;
+    const config = input && storyConfigSchema.parse(input);
+    if (config && this.baseline.kind !== 'historical')
+      throw new SimulationError('剧情模式仅支持历史基准');
+    if (
+      saved &&
+      (saved.info.story?.setting !== config?.setting ||
+        saved.info.story?.role !== config?.role ||
+        saved.info.story?.code !== config?.code)
+    )
+      throw new SimulationError('剧情存档信息无效');
     this.world = saved
       ? restoreWorld(saved.world)
-      : createWorld(options.seed ?? randomInt(1, 2 ** 30), baseline.rates, {
-          roster: baseline.roster,
-          jitter: baseline.kind === 'historical',
-        });
+      : createWorld(
+          config ? Number(config.code) : (options.seed ?? randomInt(1, 2 ** 30)),
+          baseline.rates,
+          {
+            roster: baseline.roster,
+            jitter: baseline.kind === 'historical',
+          },
+        );
     this.now = options.now ?? (() => performance.now());
     this.openingBriefs = saved?.openingBriefs ?? openingBriefs(this.world.economies);
     if (saved) {
@@ -148,20 +173,27 @@ export class Session {
         this.agent.summary = '已恢复世界，未完成的外部任务已取消。';
       }
     }
+    if (config) {
+      this.story = new StoryRun(config, this.world, this.account, saved?.story);
+      this.agent.mode = 'local';
+      if (!saved) this.updateDispatch();
+    }
     this.lastWallMs = this.now();
     this.agent.availability = options.offline
       ? 'offline'
-      : options.externalProvider
+      : options.externalProvider && !this.story
         ? 'configured'
         : 'unconfigured';
     this.agent.configurationMessage =
       options.agentMessage ??
       (options.offline
         ? '离线 HTML 使用本地导演；外部 Agent 需要运行后端。'
-        : options.externalProvider
+        : options.externalProvider && !this.story
           ? '后端 Agent 已配置，远端调用将在事件排程时验证。'
           : '尚未配置 Agent 密钥；当前使用本地导演。');
-    if (options.externalProvider) {
+    if (this.story)
+      this.agent.configurationMessage = '剧情局使用固定局号的本地事件，不调用外部服务。';
+    if (options.externalProvider && !this.story) {
       this.director = new AgentQueue(
         options.externalProvider,
         () => this.observation(),
@@ -177,6 +209,7 @@ export class Session {
   capture(pair: Pair): GameSave {
     if (!this.world.pairs.includes(pair)) throw new SimulationError('本局不支持该货币对');
     const info: SaveInfo = {
+      ...(this.story ? { story: this.story.config } : {}),
       savedAt: Date.now(),
       minute: this.world.minute,
       pair,
@@ -186,6 +219,7 @@ export class Session {
     };
     return structuredClone({
       version: 1,
+      ...(this.story ? { story: this.story.checkpoint() } : {}),
       info,
       world: saveWorld(this.world),
       account: this.account,
@@ -226,9 +260,33 @@ export class Session {
       this.tickPending = false;
     });
   }
+  private requirePlaying() {
+    if (this.story?.state.status === 'choice') throw new SimulationError('请先接听来电并作出选择');
+    if (this.story?.state.status === 'finished')
+      throw new SimulationError('本局已收盘，无法继续操作');
+  }
+  private requireSandbox() {
+    if (this.story) throw new SimulationError('剧情模式不可干预市场，请在自由模式中使用');
+  }
+  private updateDispatch() {
+    const minute = this.world.minute;
+    this.agent.phase = 'published';
+    this.agent.lastRun = minute;
+    this.agent.accepted++;
+    this.agent.nextReport = minute === 0 ? 60 : minute + 120;
+    this.agent.summary = this.world.events[0].title;
+  }
+  selectStory(input: StoryAction) {
+    if (!this.story) throw new SimulationError('请先开始剧情局');
+    this.story.select(input);
+    this.revision++;
+  }
   async control(input: ClockControl) {
+    this.requirePlaying();
     // Settle the previous speed first, so a speed change never affects elapsed time retroactively.
     await this.syncClock();
+    // The timer may have reached a checkpoint while the click was in flight.
+    if (this.story && this.story.state.status !== 'playing') return;
     if (input.running !== undefined) this.running = input.running;
     if (input.speed !== undefined) this.speed = input.speed;
     if (input.step) {
@@ -239,24 +297,41 @@ export class Session {
   }
   async advanceSeconds(seconds: number) {
     if (!Number.isSafeInteger(seconds) || seconds < 0) throw new Error('无效的模拟秒数');
+    this.requirePlaying();
+    const settle = () => {
+      settlePositions(this.world, this.account);
+      this.story?.mark(this.world, this.account);
+    };
     // Same hazard per MARKET second at every speed (formerly 0.8% per five market minutes).
     const surpriseChance = 1 - Math.pow(1 - 0.008, 1 / 300);
     for (let i = 0; i < seconds; i++) {
       if (this.disposed) break;
-      advanceMarket(this.world, () => settlePositions(this.world, this.account), 1);
-      if (this.director?.ready.length) await this.flushDirector();
-      const due = this.suggestions.find(
-        (s) => s.status === 'queued' && this.world.minute + 1e-9 >= s.dueAt,
-      );
-      if (due)
-        await this.direct(
-          ['inflation', 'growth', 'industry', 'credit'].includes(due.topic) ? 'report' : 'surprise',
-          due,
+      advanceMarket(this.world, settle, 1);
+      if (this.story) {
+        this.story.afterTick(this.world, this.account, settle);
+        if (this.agent.nextReport === this.world.minute) this.updateDispatch();
+        if (this.story.state.status !== 'playing') {
+          this.running = false;
+          this.pendingSeconds = 0;
+          break;
+        }
+      } else {
+        if (this.director?.ready.length) await this.flushDirector();
+        const due = this.suggestions.find(
+          (s) => s.status === 'queued' && this.world.minute + 1e-9 >= s.dueAt,
         );
-      if (this.world.minute >= this.agent.nextReport) {
-        await this.direct('report');
-        this.agent.nextReport += 180;
-      } else if (this.world.eventRandom.uniform() < surpriseChance) await this.direct('surprise');
+        if (due)
+          await this.direct(
+            ['inflation', 'growth', 'industry', 'credit'].includes(due.topic)
+              ? 'report'
+              : 'surprise',
+            due,
+          );
+        if (this.world.minute >= this.agent.nextReport) {
+          await this.direct('report');
+          this.agent.nextReport += 180;
+        } else if (this.world.eventRandom.uniform() < surpriseChance) await this.direct('surprise');
+      }
       // Long catch-up stays responsive without dropping simulation time, events or margin checks.
       if ((i + 1) % 3600 === 0 && i + 1 < seconds)
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -264,6 +339,7 @@ export class Session {
     if (seconds) this.revision++;
   }
   suggest(raw: EventSuggestionInput) {
+    this.requireSandbox();
     const input = suggestionSchema.parse(raw);
     const prior = this.suggestions.find((s) => s.requestId === input.requestId);
     if (prior) {
@@ -289,6 +365,7 @@ export class Session {
     this.revision++;
   }
   cancelSuggestion(id: string) {
+    this.requireSandbox();
     const s = this.suggestions.find((s) => s.id === id);
     if (!s) throw new SimulationError('建议不存在');
     if (s.status === 'cancelled') return;
@@ -325,6 +402,7 @@ export class Session {
     this.revision++;
   }
   setAgentMode(mode: 'local' | 'external') {
+    this.requireSandbox();
     if (mode === 'external' && !this.director)
       throw new SimulationError(this.agent.configurationMessage);
     if (mode === this.agent.mode) return;
@@ -348,6 +426,7 @@ export class Session {
     this.director?.cancel();
   }
   async direct(kind: 'report' | 'surprise', suggestion?: EventSuggestion) {
+    this.requireSandbox();
     if (this.disposed) return;
     const economies = this.world.economies;
     let n = this.world.eventRandom.uniform() * economies.reduce((s, e) => s + e.importance, 0);
@@ -501,6 +580,7 @@ export class Session {
     }
   }
   crisis(raw: CrisisCommand) {
+    this.requireSandbox();
     const input = crisisCommandSchema.parse(raw);
     const key = input.requestId;
     const body = JSON.stringify(input);
@@ -516,6 +596,7 @@ export class Session {
     this.revision++;
   }
   trade(input: TradeCommand) {
+    this.requireSandbox();
     const key = input.type === 'schedule' ? input.requestId : 'trade-cancel-' + input.id;
     const body = JSON.stringify(input);
     const prior = this.requests.get(key);
@@ -529,6 +610,7 @@ export class Session {
     this.revision++;
   }
   order(input: OrderRequest) {
+    this.requirePlaying();
     const body = JSON.stringify(input),
       prior = this.requests.get(input.requestId);
     if (prior) {
@@ -537,19 +619,23 @@ export class Session {
     }
     if (!this.world.pairs.includes(input.pair)) throw new SimulationError('本局不支持该货币对');
     submitOrder(this.world, this.account, input);
+    this.story?.mark(this.world, this.account);
     this.requests.set(input.requestId, body);
     this.revision++;
     // Keep all successful keys for this bounded, in-memory session: eviction would permit replay.
   }
   cancelOrder(id: string) {
+    this.requirePlaying();
     cancelLimit(this.world, this.account, id);
     this.revision++;
   }
   protect(id: string, levels: Protection) {
+    this.requirePlaying();
     setProtection(this.world, this.account, id, levels);
     this.revision++;
   }
   close(id: string, partial?: { units: number; requestId: string }) {
+    this.requirePlaying();
     const body = JSON.stringify({ id, units: partial?.units });
     if (partial && this.requests.has(partial.requestId)) {
       if (this.requests.get(partial.requestId) !== body)
@@ -557,6 +643,7 @@ export class Session {
       return;
     }
     closePosition(this.world, this.account, id, undefined, partial?.units);
+    this.story?.mark(this.world, this.account);
     if (partial) this.requests.set(partial.requestId, body);
     this.revision++;
   }
@@ -567,6 +654,7 @@ export class Session {
     if (!this.world.pairs.includes(pair)) throw new Error('本局不支持该货币对');
     return {
       sessionId: this.id,
+      ...(this.story ? { story: structuredClone(this.story.state) } : {}),
       revision: this.revision,
       volatilityModel: this.world.volatilityModel,
       minute: this.world.minute,
