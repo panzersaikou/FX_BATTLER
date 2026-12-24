@@ -7,7 +7,7 @@ test('beginner guide teaches a manual trade without resetting the world; chart t
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1440, height: 1050 });
-  await page.goto('/');
+  await page.goto('/#sandbox');
   await expect(page.getByRole('region', { name: '开局背景' })).toBeVisible();
   await page.locator('.opening-story summary').first().click();
   await expect(page.locator('.opening-story[open]')).toContainText('本局贷款利率起点');
@@ -58,7 +58,7 @@ test('suggestions execute on schedule and real history exports observed data, wi
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1050 });
-  await page.goto('/');
+  await page.goto('/#sandbox');
   await page.getByRole('button', { name: /提出一个事件建议/ }).click();
   await page
     .getByRole('textbox', { name: '事件背景建议' })

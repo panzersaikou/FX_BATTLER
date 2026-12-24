@@ -49,7 +49,11 @@ export function LearningTour({
   useEffect(() => {
     if (!active) return;
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) setActive(false);
+      if (
+        e.key === 'Escape' &&
+        !document.querySelector('[aria-modal="true"]:not(dialog), dialog[open]')
+      )
+        setActive(false);
     };
     document.addEventListener('keydown', escape);
     const target = document.querySelector(lessons[step].target);
@@ -59,23 +63,16 @@ export function LearningTour({
       document.removeEventListener('keydown', escape);
     };
   }, [active, step, setActive]);
-  if (!active)
-    return (
-      <div className="learning-invite">
-        <div>
-          <strong>第一次接触外汇？</strong>
-          <span>用 7 步认识这个页面，完成一次虚拟开仓与平仓。</span>
-        </div>
-        <button onClick={() => setActive(true)}>开始新手教程 →</button>
-      </div>
-    );
+  if (!active) return null;
   const q = s.quotes.find((q) => q.pair === pair)!;
   const [base, quote] = pair.split('/');
   const baseEconomy = s.economies.find((e) => e.currency === base)!;
   const opened = s.account.fills.find((f) => !oldFills.current.has(f.id) && f.action === 'open');
   const closed =
     opened &&
-    s.account.fills.some((f) => f.positionId === opened.positionId && f.action !== 'open');
+    s.account.fills.some(
+      (f) => f.positionId === opened.positionId && f.action !== 'open' && !f.remainingUnits,
+    );
   const lesson = lessons[step];
   const go = (next: number) => {
     setStep(next);
@@ -106,7 +103,7 @@ export function LearningTour({
     <>
       <section ref={panel} className="panel learning-panel" aria-label="新手教程">
         <div className="context-heading">
-          <span className="eyebrow">LEARN BY DOING · {step + 1} / 7</span>
+          <span className="eyebrow">新手教程 · {step + 1} / 7</span>
           <button onClick={() => setActive(false)} aria-label="退出新手教程">
             退出 ×
           </button>
@@ -211,7 +208,7 @@ export function LearningTour({
               {closed
                 ? '练习交易已平仓，可以去成交记录复盘。'
                 : opened
-                  ? '练习仓位尚未平仓；如果已被强平，也会计入本步。'
+                  ? '练习仓位尚未平仓；自动平仓也会计入本步。'
                   : '尚未记录教程中的开仓；可返回上一步，也可跳过。'}
             </div>
           </>
@@ -223,7 +220,7 @@ export function LearningTour({
               个游戏小时有一份经济观察，另有随机突发事件。展开事件能看到市场预期、公布结果和传导链；高于预期的增长与高于预期的通胀，影响路径并不相同。
             </p>
             <p>
-              「经济体」能查看内部状态、贸易联系和数据来源；「世界导演」可排程人工建议。你主动安排的情景会标注来源，不是不可预测的市场新闻。
+              「经济体」能查看内部状态、贸易联系和数据来源；「情景设置」可安排模拟事件。手动安排的情景会标明来源。
             </p>
             {quiz(
               '一个利好标题能保证汇率上涨吗？',
@@ -236,12 +233,12 @@ export function LearningTour({
         {step === 6 && (
           <>
             <p>
-              这里的两年档案保存现实日频参考汇率；交易终端的 K
-              线是本局合成行情。缺失币种不会用假曲线补齐。你可以选择货币对并下载日频 CSV。
+              这里保存两年的日频参考汇率。新局用其中 18 种货币的历史收益估计波动和相关性。交易终端的
+              K 线是本局合成行情。缺失币种不会用假曲线补齐。你可以选择货币对并下载日频 CSV。
             </p>
             <p>
               经济统计目前以 2023
-              年为共同基准，之后由模型演化。压力指数与政策利率包含假设；「现实基准与扰动」能逐项查证。当前支持市价开平仓，止盈止损、挂单和隔夜费用还未实现。
+              年为共同基准，之后由模型演化。压力指数与政策利率包含假设；「现实基准与扰动」能逐项查证。支持市价单、限价挂单、部分平仓和追踪止损。可通过「游戏存档」保存本局。
             </p>
           </>
         )}

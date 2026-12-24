@@ -8,7 +8,10 @@ export const price = (n: number, _pair: string) =>
         ? 5
         : Math.min(10, Math.max(6, Math.ceil(-Math.log10(Math.max(n, 1e-12))) + 4)),
   );
-export const signed = (n: number, digits = 2) => `${n >= 0 ? '+' : ''}${n.toFixed(digits)}`;
+export const signed = (n: number, digits = 2) => {
+  const rounded = n.toFixed(digits);
+  return Number(rounded) === 0 ? (0).toFixed(digits) : n > 0 ? '+' + rounded : rounded;
+};
 export function clock(minute: number, withSeconds = false) {
   const seconds = ((Math.round((minute + 540) * 60) % 86400) + 86400) % 86400;
   const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60];

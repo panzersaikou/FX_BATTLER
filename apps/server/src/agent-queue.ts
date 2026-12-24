@@ -28,6 +28,13 @@ export class AgentQueue {
     private readonly changed: () => void,
     private readonly deadlineMs = 25000,
   ) {}
+  checkpoint() {
+    return { sequence: this.sequence, count: this.count };
+  }
+  resumeCounters(saved: { sequence: number; count: number }) {
+    this.sequence = saved.sequence;
+    this.count = saved.count;
+  }
   get jobs() {
     return this.entries.map((j) => ({ ...j.public }));
   }

@@ -7,7 +7,7 @@ export const fxHistory = history as unknown as FxHistory;
 export function openingBriefs(economies: Economy[]): OpeningBrief[] {
   const ranked = [...economies].sort((a, b) => b.importance - a.importance);
   const highestInflation = [...economies].sort((a, b) => b.inflation - a.inflation)[0];
-  const selected = [...new Set([ranked[0], ranked[1], highestInflation, ranked[2], ranked[3]])];
+  const selected = [...new Set([...ranked.slice(0, 2), highestInflation, ...ranked.slice(2, 4)])];
   return selected.map((e, i) => {
     const inflationGap = e.inflation - e.macro.inflationTarget;
     const current = e.domestic.currentAccountGDP;
