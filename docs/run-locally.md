@@ -4,7 +4,7 @@
 
 ## 一次启动后端和网页
 
-以下命令可在终端或 PowerShell 中获取 v1.0 并启动服务。
+以下命令可在终端或 PowerShell 中获取 v1.0.1 并启动服务。
 
 ```bash
 git clone --branch release/v1.0 https://github.com/panzersaikou/FX_BATTLER.git
@@ -20,7 +20,7 @@ npm start
 
 停止服务按 **Ctrl+C**；下次仍在项目根目录执行 `npm start` 即可。修改前端或更新代码后，重新运行 `npm run build`，再启动。
 
-如果只想自己玩，执行 `npm run build:preview` 后打开 `artifacts/fx-battler-preview.html`。单文件使用独立存档和本地导演。见[试玩说明](playtest-v1.0.md)。
+如果只想自己玩，执行 `npm run build:preview` 后打开 `artifacts/fx-battler-preview.html`。单文件使用独立存档和本地导演。见[试玩说明](playtest-v1.0.1.md)。
 
 ## 稍后启用 Agent
 
