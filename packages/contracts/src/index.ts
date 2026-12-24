@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { storyConfigSchema, type StoryConfig, type StoryState } from './story';
+import { lifeRoleSchema, type LifeRole, type LifeState } from './life';
+export * from './life';
 export * from './story';
 
 export const currencies = [
@@ -43,7 +45,7 @@ export const controlSchema = z
     speed: z
       .union([z.literal(1), z.literal(5), z.literal(15), z.literal(60), z.literal(300)])
       .optional(),
-    step: z.literal(60).optional(),
+    step: z.union([z.literal(60), z.literal('nextHour')]).optional(),
   })
   .strict();
 export type ClockControl = z.infer<typeof controlSchema>;
@@ -113,6 +115,7 @@ export const closeSchema = z.union([
 ]);
 export const saveSchema = z.object({ key: z.string().uuid() }).strict();
 export interface SaveInfo {
+  life?: LifeRole;
   story?: StoryConfig;
   savedAt: number;
   minute: number;
@@ -751,6 +754,7 @@ export interface AgentProvider {
   ): Promise<AgentDecision>;
 }
 export interface Snapshot {
+  life?: LifeState;
   story?: StoryState;
   volatilityModel?: string;
   sessionId: string;
@@ -793,8 +797,14 @@ export const sessionCreateSchema = z
   .object({
     baseline: z.enum(['historical', 'demo', 'reference']).optional(),
     story: storyConfigSchema.optional(),
+    life: lifeRoleSchema.optional(),
   })
   .strict()
+  .refine(({ story, life }) => !(story && life), '剧情和生活账户不能同时启用')
+  .refine(
+    ({ life, baseline }) => !life || !baseline || baseline === 'historical',
+    '生活账户仅支持历史基准',
+  )
   .refine(
     ({ story, baseline }) => !story || !baseline || baseline === 'historical',
     '剧情模式仅支持历史基准',

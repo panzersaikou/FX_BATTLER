@@ -12,6 +12,7 @@ import {
   pairSchema,
   sessionCreateSchema,
   storyActionSchema,
+  lifeCommandSchema,
   suggestionSchema,
   agentControlSchema,
   type Pair,
@@ -43,7 +44,11 @@ globalThis.fetch = async (input, init) => {
     if (method === 'POST' && url.pathname === '/api/sessions') {
       const input = sessionCreateSchema.parse(body);
       if (input.baseline === 'reference') return response({ error: '离线版仅支持历史基准。' }, 503);
-      const session = new Session(undefined, undefined, { offline: true, story: input.story });
+      const session = new Session(undefined, undefined, {
+        offline: true,
+        story: input.story,
+        life: input.life,
+      });
       sessions.set(session.id, session);
       return response(session.snapshot(session.initialPair), 201);
     }
@@ -66,7 +71,11 @@ globalThis.fetch = async (input, init) => {
     const pair = pairSchema.parse(url.searchParams.get('pair') ?? session.initialPair) as Pair;
     if (!session.world.pairs.includes(pair)) throw new Error('本局不支持该货币对');
     return await session.exclusive(async () => {
-      if (method === 'POST' && parts[3] === 'story' && parts.length === 4) {
+      if (method === 'POST' && parts[3] === 'life' && parts.length === 4) {
+        const input = lifeCommandSchema.parse(body);
+        await session.syncClock();
+        session.lifeAction(input);
+      } else if (method === 'POST' && parts[3] === 'story' && parts.length === 4) {
         session.selectStory(storyActionSchema.parse(body));
       } else if (method === 'POST' && parts[3] === 'control') {
         await session.control(controlSchema.parse(body));

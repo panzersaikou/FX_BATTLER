@@ -1,6 +1,6 @@
 {
   "name": "fx-battler",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -16,6 +16,7 @@
     "calibrate": "tsx scripts/calibrate.ts",
     "benchmark": "tsx scripts/benchmark.ts",
     "playtest": "tsx scripts/playtest.ts --reporter",
+    "check:life": "tsx scripts/life-check.ts",
     "validate:paths": "tsx scripts/validate-paths.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -17,6 +17,7 @@ import {
   pairSchema,
   sessionCreateSchema,
   storyActionSchema,
+  lifeCommandSchema,
   suggestionSchema,
   agentControlSchema,
   type AgentProvider,
@@ -34,6 +35,8 @@ const compress = promisify(gzip);
 export function createApp(
   options: {
     timer?: boolean;
+    // For reproducible in-process fixtures. Not part of the HTTP input.
+    seed?: number;
     saveDirectory?: string;
     logger?: boolean;
     baseline?: BaselineProvider;
@@ -167,7 +170,7 @@ export function createApp(
   });
   app.post('/api/sessions', async (req, reply) => {
     const input = sessionCreateSchema.parse(req.body ?? {});
-    const mode = input.baseline ?? baselineStatus.defaultMode;
+    const mode = input.baseline ?? (input.life ? 'historical' : baselineStatus.defaultMode);
     const provider = mode !== 'reference' ? demo : options.baseline;
     if (!provider)
       throw new BaselineError(
@@ -185,7 +188,9 @@ export function createApp(
     try {
       const baseline = await provider.load();
       const s = new Session(undefined, baseline, {
+        seed: options.seed,
         story: input.story,
+        life: input.life,
         externalProvider: options.agent?.provider,
         agentMode: options.agent?.defaultMode,
         agentMessage: options.agent?.message,
@@ -229,6 +234,16 @@ export function createApp(
       sessions.delete(s.id);
     });
     return reply.code(204).send();
+  });
+  app.post('/api/sessions/:id/life', async (req) => {
+    const s = get(req.params),
+      selected = sessionPair(s, req.query);
+    const input = lifeCommandSchema.parse(req.body);
+    return s.exclusive(async () => {
+      await s.syncClock();
+      s.lifeAction(input);
+      return s.snapshot(selected);
+    });
   });
   app.post('/api/sessions/:id/story', async (req) => {
     const s = get(req.params),

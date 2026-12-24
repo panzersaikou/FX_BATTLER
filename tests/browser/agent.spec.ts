@@ -66,6 +66,9 @@ test('real agent HTTP adapter and queue drive UI using fixture model responses, 
   });
   const app = createApp({
     timer: false,
+    // An unrelated surprise ahead of the manual dispatch can legitimately
+    // invalidate the held response. Keep this publication scenario reproducible.
+    seed: 2026,
     agent: {
       provider,
       defaultMode: 'local',

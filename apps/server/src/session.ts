@@ -2,6 +2,12 @@ import { randomInt, randomUUID } from 'node:crypto';
 import {
   type Snapshot,
   type StoryConfig,
+  type LifeRole,
+  type LifeState,
+  type LifeCommand,
+  lifeRoleSchema,
+  lifeCommandSchema,
+  lifeProfiles,
   type StoryAction,
   storyConfigSchema,
   type CompactSnapshot,
@@ -52,9 +58,11 @@ import {
 import { LocalScenarioProvider, validateDecision, AgentFailure } from '@fx/agents';
 import { AgentQueue } from './agent-queue';
 import { StoryRun, type StoryCheckpoint } from './story';
+import { startLife, advanceLife, applyLifeAction } from './life';
 
 export interface GameSave {
   story?: StoryCheckpoint;
+  life?: LifeState;
   version: 1;
   info: SaveInfo;
   world: Parameters<typeof restoreWorld>[0];
@@ -76,8 +84,9 @@ export class Session {
   readonly world: World;
   readonly account = createAccount();
   private readonly story?: StoryRun;
+  readonly life?: LifeState;
   get initialPair(): Pair {
-    return this.story?.pair ?? 'EUR/USD';
+    return this.life ? lifeProfiles[this.life.role].pair : (this.story?.pair ?? 'EUR/USD');
   }
   readonly openingBriefs: OpeningBrief[];
   readonly suggestions: EventSuggestion[] = [];
@@ -113,6 +122,7 @@ export class Session {
     options: {
       restore?: GameSave;
       story?: StoryConfig;
+      life?: LifeRole;
       now?: () => number;
       seed?: number;
       externalProvider?: AgentProvider;
@@ -127,6 +137,15 @@ export class Session {
     this.baseline = saved?.baseline ?? structuredClone(baseline);
     const input = saved ? saved.story?.config : options.story;
     const config = input && storyConfigSchema.parse(input);
+    const role = lifeRoleSchema.optional().parse(saved ? saved.life?.role : options.life);
+    if (role && (config || this.baseline.kind !== 'historical'))
+      throw new SimulationError('生活模式仅适用于历史基准的自由交易');
+    if (
+      saved &&
+      (saved.info.life !== role ||
+        (saved.life !== undefined && (!role || saved.info.minute !== saved.world.minute)))
+    )
+      throw new SimulationError('生活存档角色不一致');
     if (config && this.baseline.kind !== 'historical')
       throw new SimulationError('剧情模式仅支持历史基准');
     if (
@@ -173,6 +192,9 @@ export class Session {
         this.agent.summary = '已恢复世界，未完成的外部任务已取消。';
       }
     }
+    if (role) {
+      this.life = startLife(role, this.world, this.account, this.requests, saved?.life);
+    }
     if (config) {
       this.story = new StoryRun(config, this.world, this.account, saved?.story);
       this.agent.mode = 'local';
@@ -210,6 +232,7 @@ export class Session {
     if (!this.world.pairs.includes(pair)) throw new SimulationError('本局不支持该货币对');
     const info: SaveInfo = {
       ...(this.story ? { story: this.story.config } : {}),
+      ...(this.life ? { life: this.life.role } : {}),
       savedAt: Date.now(),
       minute: this.world.minute,
       pair,
@@ -220,6 +243,7 @@ export class Session {
     return structuredClone({
       version: 1,
       ...(this.story ? { story: this.story.checkpoint() } : {}),
+      ...(this.life ? { life: this.life } : {}),
       info,
       world: saveWorld(this.world),
       account: this.account,
@@ -283,6 +307,8 @@ export class Session {
   }
   async control(input: ClockControl) {
     this.requirePlaying();
+    if (input.step === 'nextHour' && (!this.life || this.running || input.running))
+      throw new SimulationError('请在生活模式中暂停市场后再推进至整点');
     // Settle the previous speed first, so a speed change never affects elapsed time retroactively.
     await this.syncClock();
     // The timer may have reached a checkpoint while the click was in flight.
@@ -291,7 +317,10 @@ export class Session {
     if (input.speed !== undefined) this.speed = input.speed;
     if (input.step) {
       this.running = false;
-      await this.advanceSeconds(input.step * 60);
+      if (input.step === 'nextHour') {
+        this.pendingSeconds = 0;
+        await this.advanceSeconds(3600 - (Math.round(this.world.minute * 60) % 3600));
+      } else await this.advanceSeconds(input.step * 60);
     }
     this.revision++;
   }
@@ -332,6 +361,9 @@ export class Session {
           this.agent.nextReport += 180;
         } else if (this.world.eventRandom.uniform() < surpriseChance) await this.direct('surprise');
       }
+      // Household FX conversions use the final executable quotes of the hour,
+      // including any reports, surprises and margin events on that tick.
+      if (this.life && this.world.minute % 60 === 0) advanceLife(this.life, this.world);
       // Long catch-up stays responsive without dropping simulation time, events or margin checks.
       if ((i + 1) % 3600 === 0 && i + 1 < seconds)
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -609,8 +641,28 @@ export class Session {
     this.requests.set(key, body);
     this.revision++;
   }
+  lifeAction(raw: LifeCommand) {
+    if (!this.life) throw new SimulationError('请先开启生活模式');
+    const input = lifeCommandSchema.parse(raw);
+    if (this.running) throw new SimulationError('请先暂停市场再操作生活账户');
+    const key = input.requestId;
+    const body = 'life:' + JSON.stringify(input);
+    const prior = this.requests.get(key);
+    if (prior) {
+      if (prior !== body) throw new SimulationError('重复请求的内容不一致');
+      return;
+    }
+    applyLifeAction(this.life, this.world, this.account, input);
+    this.requests.set(key, body);
+    this.revision++;
+  }
   order(input: OrderRequest) {
     this.requirePlaying();
+    if (this.life) {
+      if (input.trader !== undefined && input.trader !== this.life.role)
+        throw new SimulationError('订单交易员与当前生活角色不符');
+      input = { ...input, trader: this.life.role };
+    }
     const body = JSON.stringify(input),
       prior = this.requests.get(input.requestId);
     if (prior) {
@@ -670,6 +722,7 @@ export class Session {
     return {
       sessionId: this.id,
       ...(this.story ? { story: structuredClone(this.story.state) } : {}),
+      ...(this.life ? { life: structuredClone(this.life) } : {}),
       revision: this.revision,
       volatilityModel: this.world.volatilityModel,
       minute: this.world.minute,
